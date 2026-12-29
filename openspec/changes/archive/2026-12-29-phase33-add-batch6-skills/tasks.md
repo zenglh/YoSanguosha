@@ -1,0 +1,11 @@
+# Tasks（以下为批6交付时自检记录，历史；复验状态见文末）
+- [x] 拼点模板 `pindian`：K13/A1、同点发起者没赢、MoveReason.Pindian 公开亮牌弃牌、取消不耗
+- [x] 驱虎/烈刃/天义：体力>荀彧有手牌目标与范围内第二目标；杀伤害后存活拼点暗抽/明选；天义赢后范围/次数/目标加成与没赢禁杀（响应仍可）
+- [x] 流离/天香：TargetConfirming redirectTarget 范围重算先弃后转；DamageInflicted transfer 重入保来源/牌/属性、承受者按已损体力摸、红颜黑桃红桃成本
+- [x] 好施/缔盟/固政：摸4>5强制给半暗牌脱敏；手牌差X弃X原子Swap；仅记其他角色弃牌阶段实际落弃牌堆手牌返还1其余获得
+- [x] 无双/离间/乱武：杀需两闪/决斗两杀（吕布响应一张）；无色不可无懈虚拟决斗可触发无双；限定每局一次最近合法目标真实结算不计历史
+- [x] 数据：`skills.json` 71 条=5主公+66一般，`generals.json` 45 将绑定（引用67次）、6 将不设、5 将设 lordSkill（node 实读核对）（批6交付时点；现行批次7为80/49/2/7见总览）
+- [x] 测试与自检：新增 `tests/m2-batch6-*.test.ts`(pindian14/transfer13/flow16/wushuang15/active12/ui6/fullai1)等；实施方自检 `pnpm lint`、`pnpm test` **80 文件 / 1234 用例**（连跑2次）、`pnpm build` 通过（`tmp/m2-batch6/gate-*.log`，自检不替代复审）（以上交付自检为历史记录；复验修复复测由批7交付树新增 `m2-batch7-batch6-fixes`15例与86文件1325例记录；该复测记录为历史交付证据，批次6-r2已由最终复验正式通过核销）
+- [x] 真实浏览器 5 组自然种子证据 `tmp/m2-batch6/evidence/README.md`（驱虎/好施/天香/乱武/国色UX角标与高亮）；其余技能及边界由真实引擎/受控测试与60局全AI覆盖，未上浏览器项如实声明不伪造（交付时证据历史；复验已独立重放且指出forced取消钮问题，修复后真实DOM未另截图）
+- [x] 决策档 `docs/decisions/20261229-M2技能批次6-拼点伤害转移与进阶主动技.md` 与主 spec/deltas/总览/CLAUDE/里程碑同步（本文档 worker）
+- [x] 独立审查：**批次6-r2 正式通过（已过审）**；**B3三项一般AI（固政敌/未知N1不发、价值表专用、缔盟成本复用 activeCostValue）与好施 `!room.finished` 守卫已修复并由 R-final-b6b7 独立复验核销关闭**；仅 B4 无双求闪横幅标第1/2张等非阻断残留未做保留。批7/批8由 phase34/phase35 记录：批次7已正式通过（R-final-b6b7最终复审核销）、批次8-r2经R-gx-guanxing GX定向复核正式通过（DL-03残余R1一般由owner接受为简单AI身份边界、非阻断保留，不称完全关闭），不属本 change。

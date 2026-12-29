@@ -1774,7 +1774,7 @@ function arrangeGuanxing(me: Player, cards: readonly Card[]): GuanxingAnswer {
   // 1) 自己判定区的延时锦囊（结算顺序：后进先出）
   const ownTricks = [...me.judgeZone].reverse();
   let supplyFailed = false;
-  // GX36-01：先对自己的延时锦囊 × 观看牌求全局最优一一分配，再按结算顺序输出；
+  // GX-R1-01：先对自己的延时锦囊 × 观看牌求全局最优一一分配，再按结算顺序输出；
   // 逐张贪心会让先结算的乐/兵粮抢走与闪电共用的唯一安全牌（或两全的安全牌），把危险牌留给闪电。
   // 牌不足 m 时只有结算序前 k 张会被顶牌命中，故只对 ownTricks 前 k 个做分配（降级语义与旧版一致）。
   const judgeCount = Math.min(ownTricks.length, available.length);

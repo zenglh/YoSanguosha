@@ -22,7 +22,7 @@ docs/
 
 | 要什么 | 去哪 |
 |---|---|
-| 某个 change 的范围与验收 | `openspec/changes/<change>/` |
+| 某个 change 的范围与验收 | `openspec/changes/<change>/`（active）或 `openspec/changes/archive/YYYY-MM-DD-<change>/`（归档；2026-12-29 起全部 42 个实际 change 均已归档，active 为空） |
 | 序号↔change 名、依赖顺序、里程碑怎么切的 | `docs/decisions/20261012-M1变更切分与依赖顺序.md` |
 | 军争篇/风火林山何时纳入 | `docs/decisions/20261012-军争篇与风火林山的纳入时机.md` |
 | 里程碑与命令速查 | 根目录 `CLAUDE.md` |

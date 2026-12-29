@@ -170,7 +170,6 @@ SHALL NOT 显示空白或破图。
 - **WHEN** 人类或 AI 触发批次6任一技能，或 forced 选牌超时/取消、普通选牌超时，或第三方查看好施/拼点日志
 - **THEN** 11 个 key 映射中文名，所有技能询问/选牌/选人/选项/日志无英文 key；forced 选牌不提示可取消且取消按钮禁用，超时/提交由 `forcedFallback` 按留牌价值最优顺序自动选够张数（好施先给低值基本牌顺序按 `fallbackCardValue` 当前实现由低到高：其它基本10、杀20、闪30；低值可弃锦囊过河拆桥45、借刀46、决斗48、闪电/南蛮/万箭50、乐不思蜀/兵粮寸断55、普通锦囊60、顺手牵羊72；装备坐骑默认80、武器82（青釭剑/麒麟弓/诸葛连弩等）、防具84；高值五谷丰登84、桃园结义86、无中生有90、无懈可击95、桃100；拼点目标选点数最大、同点低价值先（装备不再统一60，无中/无懈为90/95，顺序以当前实现为准）），不再机械取前N；普通可选选牌超时返回 null；乱武限定确认说明每局仅一次；固政从弃牌堆选牌、明牌公开；好施给牌第三方只见张数与累计、不泄牌名。
 
-
 ### Requirement: 批7翻面、额外回合与主动行动界面
 
 批次7 UI SHALL：`Notify.TurnedOver`/`faceDown` 在看板 infobar 显示背面状态「武将牌：背面（下次回合翻回正面并跳过该回合）」，翻回/跳过整回合有中文日志与字幕；`TurnStart/TurnEnd` 的 `extra:true` 显示「— X 的额外回合（第 N 回合） —」与「— X 的额外回合结束 —」；黄天等 `grantedActive` 主动入口在合法其他群势力角色出牌阶段显示中文技能按钮（`.skillbtn[data-skill=huangtian]`）；激将主动/颂威/若愚/涅槃/放逐/据守/悲歌/断肠/放权/巧变等新询问、选项、日志均中文、不泄英文 key/undefined/NaN，限定/觉醒/失去技能/翻面均有清晰中文行；forced 选牌取消禁用与最优托管见批6 UI条。
@@ -572,3 +571,76 @@ Web 牌桌 SHALL 只在原容器渲染实体牌：真实手牌只在 `.hand`，�
 
 - **WHEN** 单测调用 `runtimeForSetup`、`presetForRuntime`、`timeoutMsFor`、`resolveLaunch`
 - **THEN** 1v1→2 人、identity5→5 人，30/60/120/unlimited→30000/60000/120000/0；重启后 `runtimeForSetup(presetForRuntime(active))` 等于 active；返回设置预选当前配置；`?setup=1&mode=identity5&timer=60` 预选 5 人+60 且 `startInSetup=true`，非法 mode/timer 回退 1v1/30，旧参数直启与 `setup=1` 强制设置优先级符合 design 表
+
+### Requirement: 牌桌节拍与停留
+
+Web Presenter SHALL 按集中节拍表决定每类可见通知的停留时长（引擎 `await onNotify` 的时长），在停留开始前已把新状态渲染到牌桌；`PhaseChanged`、询问、开局、AI 思考 SHALL NOT 额外停留。`CardUsed`/`CardResponded` 停留结束 SHALL 清除方向箭头与目标高亮；`DamageTaken`/`HpLost`/`HpRecovered`/`JudgeFinished` 停留结束 SHALL 清除短暂效果。停留只发生在 Web 层，引擎规则、随机流、日志内容 SHALL NOT 改变。
+
+#### Scenario: 出牌停留与清理
+
+- **WHEN** Web 收到 `CardUsed`（默认慢档）
+- **THEN** 牌桌立即渲染该牌、方向箭头与目标高亮并停留 1200ms；随后清除箭头与高亮并重绘；快档为 700ms
+
+#### Scenario: 静默事件获得停留
+
+- **WHEN** Web 收到 `CardsDrawn`、`CardsDiscarded`、`CardsObtained`、`EquipChanged`、`SkillUsed`、`HpRecovered`、`Nullified`、`DyingEntered`、`Died` 等表中事件
+- **THEN** 各自停留表中毫秒数后才继续引擎，不再与下一事件合并为同一帧
+
+### Requirement: 过程反馈动效
+
+界面 SHALL 给新打出的主牌/响应牌加入场动效，己方牌从下方手牌方向、对手牌从上方座位方向进入；同一主牌在被响应重绘时 SHALL NOT 重播入场。方向箭头 SHALL 描线出现，判定框 SHALL 入场出现；伤害/失去体力时受击座位 SHALL 闪红并轻微抖动且显示 `-N` 飘字，回复体力 SHALL 显示绿色 `+N` 飘字；摸牌、弃牌、获得牌、装备、延时锦囊、技能生效、回复、无懈、濒死等 SHALL 更新中央字幕且不得泄露既有日志口径之外的隐藏信息。
+
+#### Scenario: 出牌入场与目标反馈
+
+- **WHEN** 人类或电脑使用一张有目标的牌
+- **THEN** 中央出牌节点带 `enter` 类与 `from-self`（人类）或 `from-other`（电脑）方向类；箭头路径带描线动画
+
+#### Scenario: 受击与回复
+
+- **WHEN** 收到 `DamageTaken` 或 `HpLost`
+- **THEN** 对应座位显示 `-N` 飘字并加 `hit` 类；收到 `HpRecovered` 时显示绿色 `+N` 飘字（`.float.heal`）
+
+### Requirement: 快慢档节奏设置
+
+界面 SHALL 在日志栏标题行提供 `#btnPace` 节奏切换按钮，文案显示当前档位（`节奏：慢` / `节奏：快`），点击在慢/快之间切换并持久化到 `localStorage`（键 `sgs.table.pace`，不可用时本次仍生效）；URL 查询参数 `?pace=fast|slow` 的合法值 SHALL 优先于存储值；非法 URL 值 SHALL 被忽略并改用存储值，二者都无合法值才回落默认慢档；切换后下一次通知即按新档位停留；`stage.dataset.pace` 与按钮 `data-pace` SHALL 反映当前档位。快档各事件停留 SHALL 不超过慢档且保持正数，未收录事件两档均为 0。
+
+#### Scenario: 默认慢档与切换
+
+- **WHEN** 无 `pace` 参数且无存储值打开页面
+- **THEN** `#btnPace` 文案为「节奏：慢」、`data-pace="slow"`；点击后变为「节奏：快」、`data-pace="fast"` 并写入存储；刷新后保持快档
+
+#### Scenario: URL 优先与非法值回落
+
+- **WHEN** 存储为快档但 URL 带 `?pace=slow`；或存储为快档且 URL 带 `?pace=xxx`；或无存储且 URL 带 `?pace=xxx`
+- **THEN** 第一种以慢档启动；第二种忽略非法 URL、以存储的快档启动；第三种回落默认慢档
+
+### Requirement: 右键确认出牌
+在出牌询问（`use-card`）中，当人类手牌已有选中牌且已满足确定条件（`canConfirmPlay` 为真）时，在**该选中手牌**上点右键 SHALL 直接确认出牌，且 MUST 走与确认按钮相同的 `submitCurrent(true)` 提交路径。右键在未选中、所选牌不满足确定条件、点击其他牌、非手牌区域或非出牌询问（弃牌/响应/技能选牌等）时 MUST NOT 触发确认；右键 MUST NOT 改变选中状态、翻牌或取消。原有左键选牌、选目标、确认钮、取消钮与触屏路径 MUST 保持不变。
+
+#### Scenario: 选中且可确认
+- **GIVEN** 当前为 `use-card` 询问，已左键选中手牌 A，且目标数满足确定条件
+- **WHEN** 在 A 上触发 `contextmenu`（右键）
+- **THEN** 与点击 `#btnConfirm` 相同：提交 `playAnswer(candidate, play)`，清空选择并渲染
+
+#### Scenario: 未选中或不可确认
+- **GIVEN** 未选中任何牌，或只选中尚未选够目标的牌，或右键点的是未选中牌
+- **WHEN** 右键手牌
+- **THEN** 不提交任何应答，选择状态不变
+
+#### Scenario: 非出牌询问
+- **GIVEN** 当前是弃牌、响应求牌、技能选牌等非 `use-card` 询问
+- **WHEN** 右键手牌
+- **THEN** 不触发确认提交
+
+### Requirement: 武将/装备/判定牌悬停信息
+牌桌 SHALL 在鼠标悬停于对手武将立绘区域、任意角色装备区的装备牌、任意角色判定区的判定牌时显示统一信息卡，鼠标移开即隐藏。信息卡文案 MUST 从 `src/data/*.json` 权威数据派生（武将名称/势力/体力/技能、装备名称/槽位/攻击范围/效果、判定牌名称/效果，虚拟兵粮寸断取 `virtual-cards.json`）。信息卡 MUST NOT 拦截鼠标点击/选牌事件。对手判定区 MUST 由 `Player.judgeZone` 渲染可见元素（此前为空壳）。
+
+#### Scenario: 悬停对手武将
+- **GIVEN** 对手有武将
+- **WHEN** 指针移入其立绘区域
+- **THEN** 显示名称、势力、体力与技能说明（仅主公显示主公技）
+
+#### Scenario: 悬停装备/判定牌（自己或对手）
+- **GIVEN** 任一角色的装备区有装备牌或判定区有延时锦囊
+- **WHEN** 指针移入对应元素
+- **THEN** 显示牌名与来自数据表的效果说明；移开后隐藏
