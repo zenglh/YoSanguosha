@@ -30,6 +30,10 @@ export const HOLD_MS: Readonly<Record<Pace, Readonly<Partial<Record<Notify, numb
     [Notify.CardResponded]: 1000,
     [Notify.CardsDiscarded]: 600,
     [Notify.CardsObtained]: 500,
+    // phase42 五谷：亮出全部停一下看全；每次公开「已选」停一下看清谁选哪张；整批入手后整体停留。
+    // 发放批次内的逐张 CardsObtained 由 main 跳过 render/hold，由 Finished 统一刷新并停留。
+    [Notify.AmazingGracePicked]: 420,
+    [Notify.AmazingGraceFinished]: 700,
     [Notify.EquipChanged]: 550,
     [Notify.DelayedTrickPlaced]: 500,
     [Notify.SkillUsed]: 650,
@@ -49,6 +53,8 @@ export const HOLD_MS: Readonly<Record<Pace, Readonly<Partial<Record<Notify, numb
     [Notify.CardResponded]: 700,
     [Notify.CardsDiscarded]: 300,
     [Notify.CardsObtained]: 250,
+    [Notify.AmazingGracePicked]: 200,
+    [Notify.AmazingGraceFinished]: 360,
     [Notify.EquipChanged]: 300,
     [Notify.DelayedTrickPlaced]: 250,
     [Notify.SkillUsed]: 350,
@@ -67,6 +73,16 @@ export const HOLD_MS: Readonly<Record<Pace, Readonly<Partial<Record<Notify, numb
 /** 该通知在当前档位下的停留时长；未收录返回 0 */
 export function holdMs(pace: Pace, type: Notify): number {
   return HOLD_MS[pace][type] ?? 0;
+}
+
+/**
+ * phase42：五谷丰登「亮出全部」的停留。只对 `CardsRevealed(reason='amazing_grace')` 生效，
+ * 不把再起/反间/火攻的亮牌拖慢；单独成表，不混入 HOLD_MS 的逐值快照。
+ */
+export const AMAZING_GRACE_REVEAL_MS: Readonly<Record<Pace, number>> = { slow: 600, fast: 260 };
+
+export function amazingGraceRevealHoldMs(pace: Pace): number {
+  return AMAZING_GRACE_REVEAL_MS[pace];
 }
 
 /** 只接受 'fast' / 'slow'，其余（含 null/undefined）返回 undefined */

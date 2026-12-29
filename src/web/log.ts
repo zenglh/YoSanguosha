@@ -1397,6 +1397,16 @@ export function logEntries(type: Notify, payload: unknown, viewer: LogViewer = {
       }
       return [entry('info', `五谷丰登亮出 ${cards.length} 张牌：${cardsText(cards)}`)];
     }
+    case Notify.AmazingGracePicked: {
+      const player = p.player as Player | undefined;
+      const card = p.card as Card | undefined;
+      if (!player || !card) return [];
+      // 「选择了」是公开记录，不等于入手：真实「获得」只在全员选完统一发放的 CardsObtained 才写。
+      return [entry('info', `${player.name} 从五谷丰登亮出的牌中选择了${cardLabel(card)}`)];
+    }
+    case Notify.AmazingGraceFinished:
+      // 终态清场通知没有新的牌务事实；五谷入弃由后续 CardsDiscarded/使用移动日志照旧记录。
+      return [];
     case Notify.PoolLeftover: {
       const cards = cardList(p.cards as unknown[] | undefined);
       if (!cards.length) return [];

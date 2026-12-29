@@ -5,7 +5,8 @@ import type { LogEntry } from './log';
 import { InfoTooltip } from './tooltip';
 import { judgeTapAttrs } from './r4-interactions';
 import type { SkillButtonView } from './r4-interactions';
-import { cardFaceMark, cardLabel, roleLabel } from './names';
+import { cardFaceMark, cardLabel, cardName, roleLabel } from './names';
+import type { GraceView } from './grace';
 import { PointerLatch } from './pointer-latch';
 import type { Pace } from './pace';
 import { describeUse } from './request';
@@ -138,6 +139,8 @@ export interface TableView {
   /** R4：丈八蛇矛待选牌 UI 状态 */
   readonly weaponMode?: boolean;
   readonly weaponCanArm?: boolean;
+  /** phase42 五谷丰登公共展示区：全部亮牌 + 已选者；undefined 即关闭并清空 */
+  readonly grace?: GraceView;
 }
 
 export interface TableCallbacks {
@@ -159,6 +162,8 @@ export interface TableCallbacks {
   onPace(): void;
   /** 点了终局揭晓层的「重新开始」按钮（phase41）：由 main 重建整局 */
   onRestart(): void;
+  /** phase42：点了五谷区一张可选的亮牌（由 main 校验当前询问并直接应答） */
+  onGracePick(card: Card): void;
 }
 
 /** 选择面板的一项：`info` 给出时该整张选项卡带悬停/聚焦武将信息（phase41 选将） */
@@ -225,6 +230,10 @@ export class Table {
   private chooserBody!: HTMLElement;
   private restartRow!: HTMLElement;
   private restartButton!: HTMLButtonElement;
+  /** phase42：五谷丰登公共亮牌区（常驻节点；无五谷时隐藏，重开由 mount 重建） */
+  private graceZone!: HTMLElement;
+  private graceTitle!: HTMLElement;
+  private graceRow!: HTMLElement;
   /**
    * 重开后的指针短闩（单调时钟 performance.now() 滑动静默期）：只吞真实指针产生的候选点击
    * （click.detail > 0），每吞一次续期；键盘 Enter/Space 的原生 click（detail === 0）立即放行。
@@ -275,7 +284,17 @@ export class Table {
     this.judgeBox = el('div', 'judgebox');
     this.played = el('div', 'playzone');
     center.append(this.subtitle, piles, this.judgeBox, this.played);
-    band.append(sideLeft, center, sideRight);
+    // phase42：五谷区挂在整条 .band 上（position:absolute 居中覆盖中央带）：亮 N 张时横跨
+    // 座位列临时让位，窄窗也能排下/横滚，不压日志栏（兄弟节点）也不动底部手牌与按钮。
+    this.graceZone = el('section', 'gracezone');
+    this.graceZone.id = 'graceZone';
+    this.graceZone.setAttribute('role', 'region');
+    this.graceZone.setAttribute('aria-label', '五谷丰登亮牌区');
+    this.graceZone.setAttribute('aria-hidden', 'true');
+    this.graceTitle = el('div', 'grace-title');
+    this.graceRow = el('div', 'grace-row');
+    this.graceZone.append(this.graceTitle, this.graceRow);
+    band.append(sideLeft, center, sideRight, this.graceZone);
     // 等待/响应提示条：放在牌桌与看板之间，靠近玩家视线落点
     this.banner = el('div', 'banner');
     this.bannerText = el('div', 'text');
@@ -465,6 +484,7 @@ export class Table {
     this.syncHand(view);
     this.syncSelf(human, view);
     this.syncCenter(view);
+    this.syncGrace(view);
     this.syncBanner(view);
     this.syncEffect(view);
     this.drawArrows(view);
@@ -912,6 +932,75 @@ export class Table {
     const phaseFile = PHASE_FILE[human.phase] ?? '';
     this.phaseIcon.src = phaseFile ? PHASE_ICON(phaseFile) : '';
     this.phaseIcon.style.display = phaseFile ? '' : 'none';
+  }
+
+  /**
+   * phase42 五谷区：常驻 `#graceZone` 原地更新。按牌 id 复用 `<button class="grace-card">`，
+   * 只改类名/disabled/已选者标签——被选中的牌留在原位灰化，不重建、不移动进手牌。
+   * 可点状态由 main 的纯投影给出（只有轮到人类选时剩余亮牌 selectable）；其余为等待态。
+   */
+  private syncGrace(view: TableView): void {
+    const grace = view.grace;
+    this.graceZone.classList.toggle('open', !!grace);
+    this.graceZone.setAttribute('aria-hidden', grace ? 'false' : 'true');
+    this.center.classList.toggle('grace-open', !!grace);
+    if (!grace) {
+      this.graceRow.textContent = '';
+      this.graceTitle.textContent = '';
+      return;
+    }
+    this.graceTitle.textContent = `五谷丰登 · 亮出 ${grace.cards.length} 张`;
+    const wanted = new Map(grace.cards.map((entry) => [entry.card.id, entry]));
+    for (const node of [...this.graceRow.children]) {
+      const id = Number((node as HTMLElement).dataset.card);
+      if (!wanted.has(id)) node.remove();
+    }
+    for (const entry of grace.cards) {
+      let btn = this.graceRow.querySelector<HTMLButtonElement>(`:scope > button[data-card="${entry.card.id}"]`);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'grace-card';
+        btn.dataset.card = String(entry.card.id);
+        const face = document.createElement('img');
+        face.className = 'grace-face';
+        face.src = CARD_FACE(entry.card.objectName);
+        face.alt = '';
+        face.draggable = false;
+        const name = el('span', 'grace-name');
+        name.textContent = cardName(entry.card.objectName);
+        const suit = el('span', 'grace-suit');
+        const mark = cardFaceMark(entry.card);
+        if (mark) {
+          suit.textContent = `${mark.symbol}${mark.rank}`;
+          suit.dataset.tone = mark.tone;
+          suit.title = `${mark.suitName}${mark.rank}`;
+        }
+        const taken = el('span', 'grace-taken');
+        taken.hidden = true;
+        btn.append(face, name, suit, taken);
+        btn.addEventListener('click', () => this.callbacks.onGracePick(entry.card));
+        this.graceRow.append(btn);
+      }
+      // 按亮出顺序排（已存在的节点 append 会移到正确位置）
+      this.graceRow.append(btn);
+      const takenBy = entry.takenBy;
+      const selectable = entry.selectable && !takenBy;
+      btn.classList.toggle('taken', !!takenBy);
+      btn.classList.toggle('selectable', selectable);
+      btn.classList.toggle('waiting', !takenBy && !selectable);
+      btn.disabled = !selectable;
+      btn.dataset.takenBy = takenBy ? String(takenBy.seat) : '';
+      const label = cardLabel(entry.card);
+      const takenEl = btn.querySelector<HTMLElement>('.grace-taken')!;
+      takenEl.hidden = !takenBy;
+      takenEl.textContent = takenBy ? `${takenBy.name}·已选` : '';
+      btn.setAttribute(
+        'aria-label',
+        takenBy ? `${label}，${takenBy.name}已选` : selectable ? `选择${label}` : `${label}，等待其他角色选择`,
+      );
+      btn.title = takenBy ? `${label}（${takenBy.name}已选）` : selectable ? `${label}：点击选择` : label;
+    }
   }
 
   /**

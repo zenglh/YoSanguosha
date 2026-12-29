@@ -7,13 +7,15 @@ import { debugMode, reportInteraction, reportOverlap } from './debug';
 import { describeJudge, formatLog, logEntries } from './log';
 import type { LogEntry } from './log';
 import { cardLabel, revealGeneralSub, roleLabel, virtualSourceBadge, virtualSourceLabel } from './names';
-import { PACE_STORAGE_KEY, holdMs, resolvePace } from './pace';
+import { PACE_STORAGE_KEY, amazingGraceRevealHoldMs, holdMs, resolvePace } from './pace';
 import type { Pace } from './pace';
 import { HUMAN_TIMEOUT_MS, askText, describeUse, narrowRequest } from './request';
 import type { UiRequest } from './request';
 import { explicitSeed, nextGameSeed, resolveSeed, withSeed } from './seed';
 import { SessionGate } from './session-gate';
 import { generalCandidateTooltip } from './info';
+import { buildGraceView, graceChoiceCard, isGraceBatchedDistribution, markGracePicked, nextGraceState } from './grace';
+import type { GraceState } from './grace';
 import {
   armWeapon,
   buildSkillButtons,
@@ -164,6 +166,9 @@ function makePresenter(gen: number): Presenter {
     const record = payload as {
       player?: Player;
       card?: Card;
+      cards?: Card[];
+      skill?: string;
+      by?: Player;
       targets?: Player[];
       from?: Player;
       to?: Player;
@@ -178,6 +183,10 @@ function makePresenter(gen: number): Presenter {
       chained?: boolean;
       subcards?: Card[];
     };
+
+    // phase42 五谷丰登：先更新公共展示状态（亮出全部 → 逐个已选 → Finished 清场）。
+    // 纯投影在 grace.ts；这里只存当前局的展示快照，重开由 beginGame 清空。
+    grace = nextGraceState(grace, type, payload);
 
     // 询问：记下「正在等谁」，供底部提示条使用。`payload.player` 就是被问的人。
     // 询问负载里的 `candidates` 只留在内存里给人类应答；提示条只显示「等谁、等什么」。
@@ -309,13 +318,22 @@ function makePresenter(gen: number): Presenter {
       subtitle = entries[entries.length - 1]!.text;
     }
 
+    // phase42 统一发放批次：引擎逐人真实移动并逐条发 CardsObtained，余牌 PoolLeftover 也只入日志；
+    // 这里**不逐张 render/hold**，等紧随其后的 AmazingGraceFinished 一次性刷新：
+    // 所有手牌数量/内容同一帧变化，日志里的「获得」也只在真实入手后成批出现。
+    if (isGraceBatchedDistribution(grace, type, payload)) return;
+
     // **牌桌跟着引擎的通知刷新**：不订阅的话，电脑的回合里画面与日志完全静止
     //（引擎 `await` 这个回调的时机本来就有语义——它就是「等动画播完」的时机）
     render();
 
     // 集中节拍（phase38）：停留时长见 `src/web/pace.ts`。**引擎 await 这里**，所以这就是动画节拍。
     // 先渲染出新状态再停留；停留结束后清掉短暂的箭头/瞄准/效果。
-    const hold = holdMs(pace, type);
+    // 五谷「亮出全部」只在 reason=amazing_grace 时加停留，不拖慢再起/反间/火攻。
+    const hold =
+      type === Notify.CardsRevealed && record.reason === 'amazing_grace'
+        ? amazingGraceRevealHoldMs(pace)
+        : holdMs(pace, type);
     if (hold > 0) {
       await sleep(hold);
       if (!sessionGate.isCurrent(gen)) return;
@@ -415,6 +433,8 @@ let play: PlaySelection = emptyPlay;
 let weaponMode: WeaponModeState | null = null;
 let discard: DiscardSelection = emptyDiscard;
 let chosenPlayers: Player[] = [];
+/** phase42 五谷丰登展示态：亮出全部牌 + 已选者；Finished/重开清空（不是询问态，超时/结清不清） */
+let grace: GraceState | undefined;
 /** 观星排序草稿（批次 8）：顶部列表顺序即摸牌顺序，底部列表顺序即置于牌堆底的先后 */
 let gx: { top: Card[]; bottom: Card[] } | null = null;
 
@@ -439,6 +459,7 @@ const table = new Table(stage, {
     table.setPace(pace);
   },
   onRestart: () => restartGame(),
+  onGracePick: (card) => onGracePick(card),
 });
 
 watchStage(stage);
@@ -632,6 +653,7 @@ function gxSend(from: 'top' | 'bottom', index: number): void {
 function buildView(): TableView {
   const request = current;
   const playable = playableCards();
+  const graceView = buildGraceView(grace, request, human);
   // select-cards（主动技选牌）：候选牌仅「已选 || 已选数 < max」时可点；达上限后未选牌置灰，已选牌保留可点取消
   const selectableNow = (cardId: number): boolean => {
     if (request?.kind === 'select-cards') {
@@ -737,6 +759,7 @@ function buildView(): TableView {
     ...(turnSeat !== undefined ? { turnSeat } : {}),
     arrows,
     ...(effect ? { effect } : {}),
+    ...(graceView ? { grace: graceView } : {}),
   };
 }
 
@@ -820,6 +843,21 @@ function canConfirm(): boolean {
 
 
 // ── 交互 ────────────────────────────────────────────────────────────────────
+
+/**
+ * phase42：五谷区单击未选亮牌 → 直接应答当前 card-chosen(amazing_grace) 询问（不再确认）。
+ * 先乐观把该牌记为「你·已选」（原位灰化、按钮立刻禁用防双击），引擎随后发的
+ * AmazingGracePicked 确认同一状态；真正入手仍等全员选完统一发放。
+ */
+function onGracePick(card: Card): void {
+  const request = current;
+  const picked = graceChoiceCard(grace, request, human, card.id);
+  if (!picked) return;
+  grace = markGracePicked(grace, human, picked);
+  current = undefined;
+  humanAgent.submit(picked);
+  render();
+}
 
 function onCardClick(card: Card): void {
   const request = current;
@@ -1082,6 +1120,7 @@ function beginGame(): void {
   weaponMode = null;
   discard = emptyDiscard;
   chosenPlayers = [];
+  grace = undefined;
   gx = null;
   gxPanel.classList.remove('open');
   gxPanel.textContent = '';

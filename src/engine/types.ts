@@ -261,6 +261,13 @@ export interface UseExtras {
   /** 五谷丰登：摆出来给全场取的牌（每被取走一张就少一张） */
   pool?: Card[];
   /**
+   * 五谷丰登（phase42）：已经选走、但尚未入手的牌，按选择顺序记录。
+   * 全员选完由 `onUsed` 统一发给各选牌者；`onEffect` 不再当场 obtain。
+   */
+  gracePicks?: { chooser: Player; card: Card }[];
+  /** 五谷丰登收尾幂等标记：统一发放/余牌弃置/Finished 已收口，正常与 finally 再入不重复 */
+  graceClosed?: boolean;
+  /**
    * 铁骑/烈弓：这些目标已不能被【闪】响应这张【杀】（只属于这一次用牌）。
    * 由 `general-skills.ts` 的 `tieqi`/`liegong` 在 `TargetChosen` 写入，`cards/basic.ts` 的【杀】结算读取。
    */

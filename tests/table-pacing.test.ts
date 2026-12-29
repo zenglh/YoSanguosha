@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Notify } from '../src/engine';
-import { DEFAULT_PACE, HOLD_MS, holdMs, parsePace, resolvePace } from '../src/web/pace';
+import { AMAZING_GRACE_REVEAL_MS, DEFAULT_PACE, HOLD_MS, amazingGraceRevealHoldMs, holdMs, parsePace, resolvePace } from '../src/web/pace';
 
 /** phase38：牌桌节拍档位解析与停留表（纯函数，node 环境） */
 
@@ -54,6 +54,16 @@ describe('停留时长表', () => {
     // 快档回血停留 ≥ 0.45s 飘字动画，避免 +N 被下一动作提前清掉
     expect(holdMs('slow', Notify.HpRecovered)).toBe(500);
     expect(holdMs('fast', Notify.HpRecovered)).toBe(450);
+    // phase42：五谷公开已选/整批领取停留；亮出全部另用 reason 专属表
+    expect(holdMs('slow', Notify.AmazingGracePicked)).toBe(420);
+    expect(holdMs('fast', Notify.AmazingGracePicked)).toBe(200);
+    expect(holdMs('slow', Notify.AmazingGraceFinished)).toBe(700);
+    expect(holdMs('fast', Notify.AmazingGraceFinished)).toBe(360);
+    expect(amazingGraceRevealHoldMs('slow')).toBe(600);
+    expect(amazingGraceRevealHoldMs('fast')).toBe(260);
+    expect(AMAZING_GRACE_REVEAL_MS).toEqual({ slow: 600, fast: 260 });
+    // 亮出全部不混入 HOLD_MS：再起/反间/火攻等 CardsRevealed 仍不停留
+    expect(holdMs('slow', Notify.CardsRevealed)).toBe(0);
   });
 
   it('所有收录类型：快档 >0 且 <= 慢档', () => {
@@ -92,6 +102,8 @@ describe('D1 逐值快照', () => {
       [Notify.CardResponded]: 1000,
       [Notify.CardsDiscarded]: 600,
       [Notify.CardsObtained]: 500,
+      [Notify.AmazingGracePicked]: 420,
+      [Notify.AmazingGraceFinished]: 700,
       [Notify.EquipChanged]: 550,
       [Notify.DelayedTrickPlaced]: 500,
       [Notify.SkillUsed]: 650,
@@ -111,6 +123,8 @@ describe('D1 逐值快照', () => {
       [Notify.CardResponded]: 700,
       [Notify.CardsDiscarded]: 300,
       [Notify.CardsObtained]: 250,
+      [Notify.AmazingGracePicked]: 200,
+      [Notify.AmazingGraceFinished]: 360,
       [Notify.EquipChanged]: 300,
       [Notify.DelayedTrickPlaced]: 250,
       [Notify.SkillUsed]: 350,

@@ -77,6 +77,10 @@ export const Notify = {
   CardsRevealed: 'cardsRevealed',
   /** 亮出的牌没人取走、进弃牌堆 */
   PoolLeftover: 'poolLeftover',
+  /** 五谷丰登（phase42）：某角色从剩余亮牌中选走一张并记录；此时牌仍在五谷区、尚未进任何人手牌 */
+  AmazingGracePicked: 'amazingGracePicked',
+  /** 五谷丰登（phase42）：整批已选牌统一发放并处理完余牌；五谷区可清场 */
+  AmazingGraceFinished: 'amazingGraceFinished',
   /** 装备区变更（装上 / 替换下旧牌） */
   EquipChanged: 'equipChanged',
   /** 延时锦囊置入判定区 */

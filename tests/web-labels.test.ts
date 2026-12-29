@@ -283,18 +283,17 @@ describe('复验修订：濒死自救 / 被问无懈 / 五谷选牌 / 雌雄措�
     expect(saved.text).toContain('电脑1 对 电脑2 使用了【桃园结义】♠K：是否使用【无懈可击】？');
   });
 
-  it('五谷丰登选牌不写成「从你的区域选一张牌」，选项副标题写「五谷亮出的明牌」', () => {
+  it('五谷丰登（phase42）走五谷区：人类提示指向五谷区，不再生成全屏 chooser 选项', () => {
     const request: UiRequest = {
       kind: 'card-chosen',
       player: me,
       req: { target: me, visible: [card(7, 'slash')], handCount: 0, reason: 'amazing_grace' },
     };
     const banner = askText(request, me);
-    expect(banner.text).toBe('请从五谷丰登亮出的牌中选择一张');
+    expect(banner.text).toBe('请在五谷区选择一张亮出的牌');
     expect(banner.text).not.toContain('区域');
     const options = chooserOptions(request);
-    expect(options?.[0]?.label).toBe('【杀】♠K');
-    expect(options?.[0]?.sub).toBe('五谷亮出的明牌');
+    expect(options).toBeUndefined();
     // 其他 reason 仍写目标区域
     const normal: UiRequest = {
       kind: 'card-chosen',

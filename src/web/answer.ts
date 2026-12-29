@@ -62,11 +62,13 @@ const CARD_FACE = (objectName: string) => `/assets/image/card/${objectName}.png`
 /** 这一次询问要不要开面板；不要就返回 `undefined` */
 export function chooserOptions(request: UiRequest): ChooserOption[] | undefined {
   if (request.kind === 'card-chosen') {
-    const pool = request.req.reason === 'amazing_grace';
+    // 五谷丰登（phase42）不再走全屏 chooser：由牌桌常驻五谷区原位点选。
+    // 其它从区域/弃牌堆选牌（过河、顺手、寒冰、巧变、固政、不屈…）仍走本面板。
+    if (request.req.reason === 'amazing_grace') return undefined;
     const guzheng = request.req.reason === 'guzheng';
     const options: ChooserOption[] = request.req.visible.map((card) => ({
       label: cardLabel(card),
-      sub: pool ? '五谷亮出的明牌' : guzheng ? '弃牌堆里此阶段弃置的手牌（固政）' : '区域里的明牌',
+      sub: guzheng ? '弃牌堆里此阶段弃置的手牌（固政）' : '区域里的明牌',
       image: CARD_FACE(card.objectName),
     }));
     // 手牌是暗的：只给一个「要一张手牌」的入口，具体哪张由引擎随机取

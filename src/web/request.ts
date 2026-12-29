@@ -487,7 +487,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
       }
       if (request.req.reason === 'amazing_grace') {
         return mine
-          ? { text: '请从五谷丰登亮出的牌中选择一张', tone: 'act', countdownMs: HUMAN_TIMEOUT_MS }
+          ? { text: '请在五谷区选择一张亮出的牌', tone: 'act', countdownMs: HUMAN_TIMEOUT_MS }
           : waiting(`等待 ${request.player.name} 从五谷丰登亮出的牌中选牌`);
       }
       if (request.req.reason === 'guzheng') {

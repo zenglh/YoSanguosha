@@ -57,7 +57,7 @@ body { margin:0; background:var(--bg); color:var(--ink); overflow:hidden;
 .row-top { display:flex; justify-content:center; gap:var(--seat-gap); flex:0 0 auto;
            padding-top:calc(2px * var(--ui)); }
 /* 中央行吸收视口多余高度：大屏上牌桌不会整体挤在顶部/底部，而是均衡分布 */
-.band { flex:1 1 auto; min-height:0; display:grid;
+.band { position:relative; flex:1 1 auto; min-height:0; display:grid;
         grid-template-columns:var(--tile-w) minmax(0,1fr) var(--tile-w); gap:calc(18px * var(--ui)); }
 /* 侧边两列竖直居中（官方 aligns[5]/[6] = AlignVCenter） */
 .side { display:flex; flex-direction:column; justify-content:center; align-items:center;
@@ -151,6 +151,65 @@ body { margin:0; background:var(--bg); color:var(--ink); overflow:hidden;
                      border:1px solid var(--line); border-radius:999px; padding:calc(1px * var(--ui)) calc(7px * var(--ui));
                      max-width:calc(200px * var(--ui)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .playzone .pc.respond .dir { color:var(--dim); }
+
+/* ── phase42 五谷丰登公共亮牌区（#graceZone）──
+   挂在整条 .band 上、绝对居中：亮 N 张（可达8）横排/换行/窄窗横滚；五谷期间临时覆在中央带
+   （座位可让位），不进入右侧日志栏、不遮底部手牌/技能/确定取消。已选牌留原位灰化并标人。 */
+.gracezone { display:none; }
+.gracezone.open { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:7;
+                  display:flex; flex-direction:column; align-items:center; justify-content:center;
+                  gap:calc(5px * var(--ui)); width:max-content; max-width:96%; max-height:100%;
+                  padding:calc(5px * var(--ui)) calc(9px * var(--ui)); min-width:0;
+                  background:rgba(16,13,10,.965); border:1px solid #6b5638; border-radius:6px;
+                  box-shadow:0 8px 28px rgba(0,0,0,.62), 0 0 0 1px rgba(200,164,92,.16) inset; }
+.grace-title { flex:0 0 auto; color:var(--accent); font-size:clamp(11.5px, calc(12.5px * var(--ui)), 19px);
+               line-height:1.25; font-weight:700; letter-spacing:.04em; white-space:nowrap; }
+/* 五谷期间中央出牌/牌堆/字幕临时让位（座位仍可见；五谷区覆在中央带上），避免旧出牌与新亮牌叠影 */
+.center.grace-open .piles, .center.grace-open .playzone, .center.grace-open .judgebox, .center.grace-open .subtitle { visibility:hidden; pointer-events:none; }
+.grace-row { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; align-content:center;
+             gap:calc(5px * var(--ui)) calc(7px * var(--ui)); max-width:100%; min-width:0; min-height:0; }
+/* 实体按钮：Tab/Enter/Space 原生可用；未轮到人类选时 disabled 但保持正常亮度（等待态） */
+.grace-card { position:relative; flex:0 0 auto; width:calc(72px * var(--ui)); margin:0; padding:calc(2px * var(--ui));
+              display:flex; flex-direction:column; align-items:center; gap:calc(1px * var(--ui));
+              appearance:none; -webkit-appearance:none; font:inherit; color:var(--ink);
+              background:rgba(30,25,19,.97); border:2px solid #4a3c2b; border-radius:calc(5px * var(--ui));
+              cursor:default; transition:transform .14s ease, box-shadow .14s ease, border-color .14s ease,
+                                         background-color .14s ease, opacity .18s ease;
+              touch-action:manipulation; user-select:none; }
+.grace-card:disabled { opacity:1; color:var(--ink); cursor:default; }
+.grace-card .grace-face { display:block; width:100%; height:auto; border-radius:2px; pointer-events:none;
+                          transition:filter .18s ease, opacity .18s ease; }
+.grace-card .grace-name { font-size:clamp(10px, calc(10.5px * var(--ui)), 15px); line-height:1.2; font-weight:600;
+                          white-space:nowrap; transition:filter .18s ease, opacity .18s ease; }
+.grace-card .grace-suit { font-size:clamp(10px, calc(10.5px * var(--ui)), 15px); line-height:1.15; font-weight:700;
+                          transition:filter .18s ease, opacity .18s ease; }
+.grace-card .grace-suit[data-tone="red"] { color:#ff8a7a; }
+.grace-card .grace-suit[data-tone="dark"] { color:#f0e6d2; }
+/* 合法未选：明显金色描边+外发光，可点；hover/focus 上浮 */
+.grace-card.selectable { cursor:pointer; border-color:var(--accent); background:rgba(58,44,23,.98);
+                         box-shadow:0 0 0 1px var(--accent), 0 0 12px rgba(200,164,92,.52); }
+.grace-card.selectable:hover { transform:translateY(calc(-4px * var(--ui))); background:rgba(78,59,30,.98);
+                               box-shadow:0 0 0 2px #ffe0a0, 0 0 16px rgba(255,210,130,.62); }
+.grace-card:focus-visible { outline:3px solid #ffe7b0; outline-offset:3px; }
+.grace-card.selectable:active { transform:translateY(calc(-1px * var(--ui))); }
+/* 已选：留在原位——牌面/牌名/花色点数灰化降明，上方盖金底选者标签（标签不跟着变灰） */
+.grace-card.taken { cursor:not-allowed; border-color:#3a3128; background:rgba(22,19,16,.97); opacity:1; }
+.grace-card.taken .grace-face { filter:grayscale(.92) brightness(.52); opacity:.62; }
+.grace-card.taken .grace-name, .grace-card.taken .grace-suit { filter:grayscale(1); opacity:.52; }
+.grace-card .grace-taken { position:absolute; left:50%; top:calc(3px * var(--ui)); transform:translateX(-50%);
+                           z-index:2; width:max-content; max-width:none; padding:0 calc(4px * var(--ui));
+                           border-radius:999px; background:linear-gradient(180deg,#ffe0a0,#c8a45c); color:#1b130a;
+                           font-size:clamp(9px, calc(9.5px * var(--ui)), 13px); line-height:1.5; font-weight:800;
+                           white-space:nowrap; pointer-events:none; box-shadow:0 1px 4px rgba(0,0,0,.65); }
+.grace-card .grace-taken[hidden] { display:none; }
+@media (max-width: 900px) {
+  /* 窄窗：牌略收窄让 8 张在 800px 仍尽量同排可见；再窄则保持单行、区内横向滚动，
+     不压日志、不撑高整页。 */
+  .grace-card { width:calc(60px * var(--ui)); }
+  .grace-row { flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; justify-content:flex-start;
+               gap:calc(5px * var(--ui)) calc(4px * var(--ui));
+               scrollbar-width:thin; scrollbar-color:#6b5638 transparent; padding-bottom:calc(2px * var(--ui)); }
+}
 
 /* 中央动作字幕：最近一次动作的一句话 */
 .subtitle { grid-area:subtitle; font-size:clamp(12px, calc(13px * var(--ui)), 20px); line-height:1.35;

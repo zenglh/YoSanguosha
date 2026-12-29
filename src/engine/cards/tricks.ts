@@ -397,11 +397,17 @@ const amazingGrace: CardDef = {
       use.to.push(...alive.filter((player) => !room.isProhibited(use.from, player, use.card)));
     }
     // 照参照 getNCards：从牌堆顶取走 n 张（此刻它们不在任何容器里，位置记录仍写着牌堆）
-    use.extras = { ...use.extras, pool: room.takeFromDrawPile(alive.length) };
+    use.extras = {
+      ...use.extras,
+      pool: room.takeFromDrawPile(alive.length),
+      gracePicks: [],
+      graceClosed: false,
+    };
   },
   async onEffect(room: Room, effect: CardEffectStruct) {
-    const pool = effect.extras?.pool;
-    if (!pool?.length) return;
+    const extras = effect.extras;
+    const pool = extras?.pool;
+    if (!extras || !pool?.length) return;
     // 只剩一张就不用问了（照参照 askForAG 的短路）
     const chosen =
       pool.length === 1
@@ -414,24 +420,41 @@ const amazingGrace: CardDef = {
           });
     if (!chosen) return;
     const index = pool.findIndex((card) => card.id === chosen.id);
-    if (index >= 0) pool.splice(index, 1);
-    // `skillName` 让日志认得出这是从五谷丰登的亮出牌里拿的（否则与普通获得混在一起）
-    await obtainCard(room, effect.to, chosen, {
-      reason: MoveReason.GetCard,
-      skillName: 'amazing_grace',
-    });
+    if (index < 0) return;
+    pool.splice(index, 1);
+    // phase42（owner 口径，有意偏离官方/上游逐人立即获得）：选走只记账并公开「已选」，
+    // 此刻不进手牌、不发 CardsObtained；全部目标选完由 onUsed 统一真实移动。
+    (extras.gracePicks ??= []).push({ chooser: effect.to, card: chosen });
+    await room.notify(Notify.AmazingGracePicked, { player: effect.to, card: chosen });
   },
   async onUsed(room: Room, use: CardUseStruct) {
-    const rest = use.extras?.pool;
-    if (!rest?.length) return;
-    // 亮出却没被取走的牌进弃牌堆——公众信息，日志写明是哪几张
-    await room.notify(Notify.PoolLeftover, { cards: [...rest], by: use.from });
-    await moveCardsAtomic(room, {
-      cardIds: rest.map((card) => card.id),
-      toPlace: Place.DiscardPile,
-      reason: { reason: MoveReason.NaturalEnter },
-    });
-    rest.length = 0;
+    const extras = use.extras;
+    if (!extras || extras.graceClosed) return;
+    // 正常结算与异常 finally 都汇到这里：按选择顺序把已选记录统一发给各选牌者。
+    // 逐条 shift：若移动中途抛错，重入只续发未发完的，不重复已成功的。
+    const picks = extras.gracePicks ?? [];
+    while (picks.length > 0) {
+      const pick = picks.shift()!;
+      // `skillName` 让日志认得出这是从五谷丰登的亮出牌里拿的（否则与普通获得混在一起）
+      await obtainCard(room, pick.chooser, pick.card, {
+        reason: MoveReason.GetCard,
+        skillName: 'amazing_grace',
+      });
+    }
+    const rest = extras.pool;
+    if (rest?.length) {
+      // 亮出却没被取走的牌进弃牌堆——公众信息，日志写明是哪几张
+      await room.notify(Notify.PoolLeftover, { cards: [...rest], by: use.from });
+      await moveCardsAtomic(room, {
+        cardIds: rest.map((card) => card.id),
+        toPlace: Place.DiscardPile,
+        reason: { reason: MoveReason.NaturalEnter },
+      });
+      rest.length = 0;
+    }
+    extras.graceClosed = true;
+    // 终态清场通知：最后一步之后引擎可能停很久（等下一个询问/动画），UI 不靠猜下一动作清五谷区。
+    await room.notify(Notify.AmazingGraceFinished, { by: use.from });
   },
 };
 
