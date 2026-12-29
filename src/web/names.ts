@@ -105,10 +105,10 @@ export interface CardFaceMark {
  * 实体牌（id ≥ 0）的真实花色点数标识；取牌对象自身的 suit/number（`buildStandardDeck`
  * 从 `cards.json` 写入的权威牌面），不猜不补。
  *
- * 虚拟牌/转化候选（id < 0）一律不生成牌面标识：它们在手牌区是额外候选节点（真实源牌
- * 另在实体手牌里显示完整标识），已有 `sourceBadge` 写明来源；多子牌虚拟牌的 suit 可能
- * 是「无花色/定色」、number 是子牌点数之和（可能 >13），不是一张实体牌的牌面，不能拿来
- * 编造花色点数。0 点子牌/无花色/越界点数同样不标。
+ * 虚拟牌/转化候选（id < 0）一律不生成牌面标识：phase43 起它们不再作为手牌节点渲染，
+ * 只在模式横幅显示单枚结果预览；多子牌虚拟牌的 suit 可能是「无花色/定色」、number 是子牌
+ * 点数之和（可能 >13），不是一张实体牌的牌面，不能拿来编造花色点数。0 点子牌/无花色/
+ * 越界点数同样不标。
  */
 export function cardFaceMark(
   card: Pick<Card, 'id' | 'suit' | 'number'>,
@@ -142,8 +142,9 @@ export function cardLabel(card: Pick<Card, 'objectName' | 'suit' | 'number'> & {
 }
 
 /**
- * 转化候选的副标题：写明由哪些实体子牌转化（V2-3 / W2）。
- * `resolve` 传入按 id 取牌的函数（界面传 `room.getCard`）；解析不到子牌返回 undefined。
+ * 转化候选来源标签的完整文本（V2-3 / W2 纯文案辅助）。phase43 起虚拟候选不再克隆成手牌
+ * 节点，本函数保留为可单测的名称/日志标签工具，不再渲染 `.src-badge` 角标。
+ * `resolve` 传入按 id 取牌的函数；解析不到子牌返回 undefined。
  * 例：`【乱击】由 【杀】♠8 + 【闪】♠9 转化`；丈八（无 viewAsSkill）写「丈八蛇矛」。
  */
 export function virtualSourceLabel(
@@ -163,8 +164,8 @@ export function virtualSourceLabel(
 }
 
 /**
- * 虚拟转化候选的**可见简写角标**（W 复验 UX-2）：如「武圣·♥K」「乱击·♠8杀+♠9闪」「由 ♦J闪 转化」。
- * 与 `virtualSourceLabel` 同一份子牌解析，但压成能贴在牌面角标上的短文本（不悬停也看得见）。
+ * 虚拟转化候选的简写来源文案（W 复验 UX-2）：如「武圣·♥K」「乱击·♠8杀+♠9闪」「由 ♦J闪 转化」。
+ * 与 `virtualSourceLabel` 同一份子牌解析；phase43 起不再贴到手牌行克隆节点上，保留为纯文案辅助。
  */
 export function virtualSourceBadge(
   card: Pick<Card, 'id' | 'objectName' | 'viewAsSkill' | 'subcards' | 'recast'>,

@@ -78,43 +78,33 @@ export interface SkillView {
   readonly enabled: boolean;
 }
 
-/** 一张手牌的显示状态 */
+/** 一张真实手牌的显示状态（phase43：手牌行只渲染自己手里的实体牌，不再有虚拟/装备克隆节点） */
 export interface HandView {
   readonly card: Card;
+  /** 此刻可点（合法候选，或技能模式下属于可完成转化的源牌）；已选牌也保持可点以取消 */
   readonly selectable: boolean;
   readonly selected: boolean;
-  /**
-   * 这张牌**不在**人类手里——转化候选（丈八蛇矛合成的【杀】）或弃牌询问里的装备区牌。
-   * 它们也要有节点，否则人类永远点不到；只是不计入「手牌 N」的张数。
-   */
-  readonly extra?: boolean;
-  /**
-   * 转化候选的子牌来源说明（如「【乱击】由 【杀】♠8 + 【闪】♠9 转化」）。
-   * 显示在节点 title 上，并作为可见角标的完整文本（V2-3 / W2 / UX-2）。
-   */
-  readonly sourceLabel?: string;
-  /**
-   * 可见简写角标（UX-2）：如「武圣·♥K」「乱击·♠8杀+♠9闪」「由 ♦J闪 转化」。
-   * 渲染为牌面节点内的 `.src-badge` 子节点，不依赖悬停/触屏也能区分多个同形虚拟候选。
-   */
-  readonly sourceBadge?: string;
-  /** 虚拟候选的卡图背景用哪张实体牌（缺省用 card.objectName） */
-  readonly faceObject?: string;
 }
 
 /**
- * 手牌区标题文案（纯函数，便于单测）：只数真实手牌；另按来源分别计数
- * ——虚拟转化候选（`extra && card.id < 0`）写「另有转化候选 M」；
- * 装备区真实牌（`extra && card.id >= 0`，如强袭选弃装备区武器）写「另有装备区牌 K」，两者可同时出现。
+ * 手牌区标题文案（纯函数，便于单测）：只数真实手牌。phase43 起虚拟转化候选与装备区真实牌
+ * 都不再克隆进手牌行，标题只写「手牌 N」。
  */
 export function handHeaderText(hand: readonly HandView[]): string {
-  const realCount = hand.filter((entry) => !entry.extra).length;
-  const virtualCount = hand.filter((entry) => entry.extra && entry.card.id < 0).length;
-  const equipCount = hand.filter((entry) => entry.extra && entry.card.id >= 0).length;
-  const notes: string[] = [];
-  if (virtualCount > 0) notes.push(`另有转化候选 ${virtualCount}`);
-  if (equipCount > 0) notes.push(`另有装备区牌 ${equipCount}`);
-  return notes.length > 0 ? `手牌 ${realCount}（${notes.join('；')}）` : `手牌 ${realCount}`;
+  return `手牌 ${hand.length}`;
+}
+
+/** 技能模式内同源多意图分支按钮（使用 / 重铸） */
+export interface ViewAsIntentButton {
+  readonly intent: 'use' | 'recast';
+  readonly label: string;
+  readonly pressed: boolean;
+}
+
+/** 自己装备槽在当前询问里的交互态（phase43）：原位可选 / 已选 / 参与但暂不可点（如选满上限） */
+export interface EquipSlotState {
+  readonly selectable: boolean;
+  readonly selected: boolean;
 }
 
 /** 一帧要显示的全部东西。渲染层只读它，不读 `Room` 的规则 */
@@ -136,9 +126,14 @@ export interface TableView {
   readonly skills?: readonly SkillView[];
   /** R4：玩家武将技能按钮（含主动/转化/引擎询问/置灰原因） */
   readonly skillButtons?: readonly SkillButtonView[];
-  /** R4：丈八蛇矛待选牌 UI 状态 */
+  /** R4/phase43：丈八蛇矛原位选牌模式进行中（底栏武器槽为模式入口/退出，按下态） */
   readonly weaponMode?: boolean;
+  /** phase43：丈八蛇矛此刻可从底栏武器槽进入原位选牌模式（未点武器时没有虚拟【杀】克隆节点） */
   readonly weaponCanArm?: boolean;
+  /** phase43：自己装备槽的原位交互态（只含当前询问涉及的槽；未涉及的槽保持原样、不可点） */
+  readonly equipStates?: Readonly<Partial<Record<EquipSlot, EquipSlotState>>>;
+  /** phase43：同源多意图分支按钮（仅连环等同时存在使用与重铸候选时非空） */
+  readonly viewAsIntents?: readonly ViewAsIntentButton[];
   /** phase42 五谷丰登公共展示区：全部亮牌 + 已选者；undefined 即关闭并清空 */
   readonly grace?: GraceView;
 }
@@ -164,6 +159,8 @@ export interface TableCallbacks {
   onRestart(): void;
   /** phase42：点了五谷区一张可选的亮牌（由 main 校验当前询问并直接应答） */
   onGracePick(card: Card): void;
+  /** phase43：同源多意图分支（连环 使用/重铸）点击；由 main 设置当前意图并重新匹配 */
+  onViewAsIntent(intent: 'use' | 'recast'): void;
 }
 
 /** 选择面板的一项：`info` 给出时该整张选项卡带悬停/聚焦武将信息（phase41 选将） */
@@ -739,14 +736,35 @@ export class Table {
   }
 
   private syncHand(view: TableView): void {
+    // 键盘焦点保持：意图按钮也在手牌头里，点击后 render 重建表头，焦点还给同一意图钮
+    const activeIntent = document.activeElement as HTMLElement | null;
+    const focusIntent =
+      activeIntent && this.handHeader.contains(activeIntent) && activeIntent.dataset.intent
+        ? activeIntent.dataset.intent
+        : undefined;
     this.handHeader.textContent = '';
     const label = document.createElement('span');
     label.className = 't';
-    // 手牌数只数真实手牌；虚拟转化候选与装备区真实牌分开计数（UX-2），不虚增「手牌 N」
+    // phase43：手牌行只含真实手牌；虚拟候选只在横幅预览，装备只在底栏原槽
     label.textContent = handHeaderText(view.hand);
     this.handHeader.append(label);
+    // phase43：连环等「同源多意图」专用分支（使用【铁索连环】/重铸）。普通单意图技能不渲染任何按钮。
+    for (const option of view.viewAsIntents ?? []) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `intentbtn${option.pressed ? ' pressed' : ''}`;
+      btn.dataset.intent = option.intent;
+      btn.textContent = option.label;
+      btn.title = option.pressed ? `${option.label}：已选中` : `选择${option.label}`;
+      btn.setAttribute('aria-pressed', option.pressed ? 'true' : 'false');
+      btn.addEventListener('click', () => this.callbacks.onViewAsIntent(option.intent));
+      this.handHeader.append(btn);
+    }
+    if (focusIntent) {
+      this.handHeader.querySelector<HTMLElement>(`.intentbtn[data-intent="${focusIntent}"]`)?.focus({ preventScroll: true });
+    }
 
-    // 按牌 id 复用已有节点：只增删差集，已存在的原地改类名（选择状态因此不会被冲掉）
+    // 按牌 id 复用已有节点：只增删差集，已存在的原地改类名（选择状态与键盘焦点因此不会被冲掉）
     const wanted = new Map(view.hand.map((entry) => [entry.card.id, entry]));
     const existing = new Map<number, HTMLElement>();
     for (const node of [...this.hand.children]) {
@@ -759,10 +777,10 @@ export class Table {
       if (!node) {
         node = el('div', 'c');
         node.dataset.card = String(entry.card.id);
-        node.style.backgroundImage = `url("${CARD_FACE(entry.faceObject ?? entry.card.objectName)}")`;
-        node.title = entry.sourceLabel ? `${cardLabel(entry.card)} · ${entry.sourceLabel}` : cardLabel(entry.card);
+        node.style.backgroundImage = `url("${CARD_FACE(entry.card.objectName)}")`;
+        node.title = cardLabel(entry.card);
         // phase41：实体手牌直接叠印真实花色符号 + 中文花色名 + 标准点数（卡图是通用牌型图，没有实体牌面角标）。
-        // 虚拟转化候选不生成牌面标识（见 names.cardFaceMark），保留既有来源角标，不把聚合点数当牌面。
+        // phase43：手牌行只可能有实体牌（虚拟候选不克隆），所有节点都带牌面标识。
         const mark = cardFaceMark(entry.card);
         if (mark) {
           node.classList.add('has-suit-mark');
@@ -779,46 +797,60 @@ export class Table {
           rank.textContent = mark.rank;
           markNode.append(sym, suitName, rank);
           node.append(markNode);
-          node.setAttribute('aria-label', `${cardLabel(entry.card)} ${mark.suitName}${mark.rank}`);
         }
         node.addEventListener('click', () => this.callbacks.onCard(entry.card));
         node.addEventListener('contextmenu', (event) => {
           event.preventDefault();
           this.callbacks.onCardConfirm(entry.card);
         });
-        // UX-2：可见简写角标子节点（不只原生 title）。一旦挂上，后续 sync 只改文本不重建节点
-        if (entry.sourceLabel || entry.sourceBadge) {
-          const badge = el('span', 'src-badge');
-          badge.textContent = entry.sourceBadge ?? entry.sourceLabel ?? '';
-          node.append(badge);
-        }
+        // phase43：手牌节点原本是非聚焦 div；可交互时补 role=button / Tab 聚焦 / Enter、Space 切换。
+        // 监听随持久节点只挂一次（节点按牌 id 复用，不随 sync 重建）。
+        node.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          this.callbacks.onCard(entry.card);
+        });
         this.hand.append(node);
       }
+      const interactive = entry.selectable || entry.selected;
       node.classList.toggle('selectable', entry.selectable);
       node.classList.toggle('selected', entry.selected);
-      node.classList.toggle('blocked', !entry.selectable && !entry.selected);
-      if (entry.sourceLabel || entry.sourceBadge) {
-        const fullLabel = entry.sourceLabel ?? entry.sourceBadge ?? '';
-        node.dataset.sourceLabel = fullLabel;
-        node.title = `${cardLabel(entry.card)} · ${fullLabel}`;
-        const badge = node.querySelector<HTMLElement>('.src-badge');
-        if (badge) badge.textContent = entry.sourceBadge ?? fullLabel;
+      node.classList.toggle('blocked', !interactive);
+      node.tabIndex = interactive ? 0 : -1;
+      if (interactive) {
+        node.setAttribute('role', 'button');
+        node.setAttribute('aria-pressed', entry.selected ? 'true' : 'false');
+      } else {
+        node.removeAttribute('role');
+        node.removeAttribute('aria-pressed');
       }
+      const mark = cardFaceMark(entry.card);
+      const face = mark ? ` ${mark.suitName}${mark.rank}` : '';
+      node.setAttribute(
+        'aria-label',
+        `${cardLabel(entry.card)}${face}${entry.selected ? '，已选' : entry.selectable ? '，可选' : '，不可选'}`,
+      );
     }
   }
 
   private syncSkillDock(view: TableView): void {
+    // 键盘焦点保持：按 Enter/Space 触发按钮后 render 会重建 dock（按钮是焦点所在），
+    // 先记下 data-skill，重建后把焦点还给同一个技能钮，才能连续用键盘退出/切换。
+    const active = document.activeElement as HTMLElement | null;
+    const focusSkill =
+      active && this.skillDock.contains(active) && active.dataset.skill ? active.dataset.skill : undefined;
     this.skillDock.textContent = '';
     for (const sk of view.skillButtons ?? []) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `skillbtn r4skill ${sk.action}${sk.enabled ? '' : ' is-disabled'}`;
+      btn.className = `skillbtn r4skill ${sk.action}${sk.pressed === true ? ' pressed' : ''}${sk.enabled ? '' : ' is-disabled'}`;
       btn.dataset.skill = sk.skill;
       btn.dataset.skillAction = sk.action;
       btn.textContent = sk.label;
       btn.title = sk.enabled ? `发动【${sk.label}】：${sk.reason}` : `【${sk.label}】${sk.reason}`;
       btn.setAttribute('aria-label', `${sk.label}：${sk.description}。${sk.reason}`);
       btn.setAttribute('aria-disabled', sk.enabled ? 'false' : 'true');
+      if (sk.action === 'viewAs') btn.setAttribute('aria-pressed', sk.pressed === true ? 'true' : 'false');
       btn.tabIndex = sk.enabled ? 0 : -1;
       const key = `skill:${sk.skill}`;
       btn.dataset.info = key;
@@ -836,6 +868,9 @@ export class Table {
         this.callbacks.onSkill(sk.skill);
       });
       this.skillDock.append(btn);
+    }
+    if (focusSkill) {
+      this.skillDock.querySelector<HTMLElement>(`.skillbtn[data-skill="${focusSkill}"]`)?.focus({ preventScroll: true });
     }
   }
 
@@ -860,6 +895,13 @@ export class Table {
     this.selfbar.classList.toggle('selectable', selfSeat?.selectable === true);
     this.selfbar.classList.toggle('targeted', selfSeat?.targeted === true);
 
+    // phase43：syncSelf 每帧重建 .infobar；先记下焦点所在的交互装备槽（data-slot-key），
+    // 重建后把焦点还给同一槽——键盘 Enter/Space 选牌后焦点不丢，监听随新节点只绑一次、不叠加。
+    const activeElement = document.activeElement as HTMLElement | null;
+    const focusSlot =
+      activeElement && this.infobar.contains(activeElement) && activeElement.dataset
+        ? activeElement.dataset.slotKey
+        : undefined;
     this.infobar.textContent = '';
     this.infobar.append(tag(`你的身份：${roleLabel(human.role)}`));
     const hpNode = el('div', 'hp');
@@ -872,25 +914,63 @@ export class Table {
     equipLine.append(tag('装备'));
     for (const slot of Object.values(EquipSlot)) {
       const slotNode = el('div', 'slot');
+      slotNode.dataset.slot = slot;
       const card = human.equips.get(slot);
       if (card) {
         const img = document.createElement('img');
         img.src = `/assets/image/equip/${card.objectName}.png`;
+        img.alt = cardLabel(card);
+        img.draggable = false;
         const key = `equip:${human.seat}:${slot}`;
         slotNode.dataset.info = key;
         this.infoModels.set(key, equipmentTooltip(card.objectName));
-        if (card.objectName === 'Spear') {
+        // phase43：当前询问（成本弃牌 / 响应选源 / ViewAs 模式）把这张装备当候选时，原位标记
+        // eligible/selected/blocked；未参与的槽保持原样、不可点。装备区真实牌不再克隆进手牌行。
+        const state = view.equipStates?.[slot];
+        const activate = (): void => {
+          slotNode.setAttribute('role', 'button');
+          slotNode.tabIndex = 0;
+          slotNode.dataset.slotKey = slot;
+          slotNode.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this.callbacks.onEquipClick(card);
+          });
+          slotNode.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.callbacks.onEquipClick(card);
+          });
+        };
+        if (state) {
+          slotNode.classList.toggle('equip-eligible', state.selectable && !state.selected);
+          slotNode.classList.toggle('equip-selected', state.selected);
+          slotNode.classList.toggle('equip-blocked', !state.selectable && !state.selected);
+          slotNode.setAttribute('aria-pressed', state.selected ? 'true' : 'false');
+          if (state.selectable) {
+            slotNode.setAttribute(
+              'aria-label',
+              `${cardLabel(card)}（装备区）：${state.selected ? '已选，点击取消' : '合法牌，点击选择'}`,
+            );
+            activate();
+          } else {
+            slotNode.setAttribute('aria-label', `${cardLabel(card)}（装备区）：当前不可选`);
+          }
+        } else if (card.objectName === 'Spear') {
+          // 丈八蛇矛入口保留 R4 习惯：点自己底栏武器进入原位选牌模式；模式中再点退出
           slotNode.dataset.weapon = 'Spear';
-          const actionable = view.weaponMode === true || view.weaponCanArm === true;
+          const actionable = view.weaponCanArm === true || view.weaponMode === true;
           slotNode.classList.toggle('weapon-action', actionable);
           slotNode.classList.toggle('weapon-armed', view.weaponMode === true);
           if (actionable) {
-            slotNode.setAttribute('role', 'button');
-            slotNode.tabIndex = 0;
-            slotNode.addEventListener('click', (event) => {
-              event.stopPropagation();
-              this.callbacks.onEquipClick(card);
-            });
+            slotNode.setAttribute('aria-pressed', view.weaponMode === true ? 'true' : 'false');
+            slotNode.setAttribute(
+              'aria-label',
+              view.weaponMode === true
+                ? '丈八蛇矛：选牌模式进行中，点击退出'
+                : '丈八蛇矛：点击进入原位选牌模式（两张手牌当【杀】）',
+            );
+            activate();
           }
         }
         slotNode.append(img);
@@ -916,6 +996,9 @@ export class Table {
     }
     info.append(judgeLine);
     this.infobar.append(info);
+    if (focusSlot) {
+      this.infobar.querySelector<HTMLElement>(`.slot[data-slot-key="${focusSlot}"]`)?.focus({ preventScroll: true });
+    }
     // 人类自己的武将牌朝向（翻面，批次 7）
     if (human.faceDown) this.infobar.append(tag('武将牌：背面（下次回合翻回正面并跳过该回合）'));
     // 横置/不屈（批次 8）公开状态

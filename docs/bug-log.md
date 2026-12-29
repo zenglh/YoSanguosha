@@ -294,3 +294,13 @@ B-编号并写清局面（几人局、谁装了什么马）。
 **改法（phase42，仅五谷）**：owner 明选有意偏离官方/上游中间时点。引擎 `onEffect` 只 `pool.splice` + 记 `UseExtras.gracePicks` + 发 `AmazingGracePicked {player,card}`；`onUsed`（含异常 finally，`shift`+`graceClosed` 幂等）统一 `obtainCard(skillName='amazing_grace')` 发 `CardsObtained`，余牌 `PoolLeftover`/弃置后发 `AmazingGraceFinished`。Web 新增 `src/web/grace.ts` 纯状态、`Table#graceZone` 常驻五谷区（全部 N 张正面原位显示、已选灰化标「你/电脑N·已选」、原生 button 鼠标/Enter/Space 单击直接应答真实 Card、不再弹 chooser）、终态批次一次 render；`pace.ts` 新增加停留且不拖慢其它 CardsRevealed；日志新增公开「选择了」行，真实「获得了」仍在统一发放后成批出现。最终归属/余牌/洗回/随机流/AI 决策不变。
 
 **证据**：`tmp/phase42-wugu/report.md`、`runs/1v1-seed30/main/`（真实 1v1，慢档，trace：人类点击后手牌仍5/AI标记后仍5/Finished同帧5→6、座位2→3、区清空）、`runs/5p-seed6/main|narrow1024|narrow800/`（真实5人：亮5全显、人类+4AI依次原位标人、选完前手牌3/座位[4,4,2,4]不变、Finished同帧手牌3→4/座位[5,5,3,5]/5条获得同批）；`tests/phase42-wugu-engine.test.ts` 11例、`tests/phase42-wugu-web.test.ts` 5例；全量 102 files/1572 tests。独立审查/owner验收未进行。
+
+## B-31 phase43：Web 虚拟转化候选与装备候选被克隆进手牌行，一选多亮 / 同一装备两处且只亮克隆 / 技能钮偷选第一候选
+
+**现象**：真实产品页旧探针（`tmp/phase43-cardsel/evidence/before-fix/`）复现：(a) seed4 甘宁出牌阶段旧 DOM 标题「手牌 5（另有转化候选 3）」、手牌行 8 节点（5 真实 + 3 虚拟【过河拆桥】克隆）；点【奇袭】技能钮自动取首候选后，真实【杀】♠8 与虚拟克隆 `-1` 两个节点同时 `selected`；未 armed 的丈八默认列出 C(n,2) 虚拟【杀】克隆且点克隆三处亮。(b) seed17 典韦装备诸葛连弩后【强袭】选弃武器旧 DOM 标题「手牌 4（另有装备区牌 1）」、手牌行 5 节点含装备克隆；点克隆仅克隆高亮，底栏原武器槽仍普通 `slot` 不参与选中/点击。引擎真实子牌从未多选、结算合法，纯 Web 投影/状态缺陷。
+
+**根因**：`src/web/main.ts buildView` 把所有不在人类手牌的 `playable`（`id<0` 虚拟候选/装备区真实牌）追加为 `HandView.extra` 克隆；`selected` 同时按虚拟 `play.card.id` 与 `subcards` 标记；`onSkillClick viewAs` 用 `firstViewAsCandidate` 偷选首候选；`r4-interactions.ts` 的丈八 armed 只是点武器后的例外，未覆盖默认态/其它 ViewAs/真实成本；底栏装备槽只认丈八入口没有候选交互态。
+
+**改法（phase43，纯 Web）**：新增 `src/web/card-plans.ts` 从引擎既有 `candidates` 派生 `{candidate,skill,sourceIds,recast}` 计划与 `viewAsStatus/toggleViewAsPick/setViewAsIntent/viewAsIntentOptions/viewAsBannerText/instantSubmit`；删除虚拟/装备克隆、`HandView.extra/src-badge/selectedVirtualSubcardIds`，`handHeaderText` 只写真实手牌数；单一 `viewAs` 状态取代 `weaponMode`，技能钮进入按下态原位模式、丈八保留点底栏武器进入同一状态；手牌/装备槽三态冷蓝可选/金框✓已选/压暗不可选 + role/tabindex/Enter-Space/焦点保持；真实成本改投底栏 `equipStates` 原槽；单牌即选（select-cards 1/1 与 discard viewAs count1，拼点/火攻展示例外）；连环同源使用/重铸显式意图分支。引擎/AI/数据/随机流零改。
+
+**证据**：`tests/web-card-plans.test.ts` 纯状态边界；`tmp/phase43-cardsel/evidence/final/summary.json` 真实产品页 11 场景（奇袭、强袭装备/手牌武器、丈八、制衡、连环使用/重铸、乱击、拼点、龙胆响应、突袭、五谷回归）；`tmp/phase43-cardsel/report.md`；决策档 `docs/decisions/20261229-Web端技能武器原位选牌统一.md`。**状态**：已实现并过本 worker 自测（2026-12-29），待独立对抗式审查与 owner 人工验收；未自签过审/验收/归档。

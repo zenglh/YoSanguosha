@@ -1,12 +1,12 @@
 import { AiAgent } from '../ai/ai-agent';
-import { Notify, Player, Room, canSelectTarget, generalOf, startSession } from '../engine';
+import { EquipSlot, Notify, Player, Room, canSelectTarget, generalOf, startSession } from '../engine';
 import type { Card, CardCandidate, GameOverStruct, Presenter, Suit } from '../engine';
 import { cardAnswer, chooserAnswer, chooserOptions, discardAnswer, playAnswer } from './answer';
 import { HumanAgent, forcedFallback } from './human-agent';
 import { debugMode, reportInteraction, reportOverlap } from './debug';
 import { describeJudge, formatLog, logEntries } from './log';
 import type { LogEntry } from './log';
-import { cardLabel, revealGeneralSub, roleLabel, virtualSourceBadge, virtualSourceLabel } from './names';
+import { cardLabel, revealGeneralSub, roleLabel } from './names';
 import { PACE_STORAGE_KEY, amazingGraceRevealHoldMs, holdMs, resolvePace } from './pace';
 import type { Pace } from './pace';
 import { HUMAN_TIMEOUT_MS, askText, describeUse, narrowRequest } from './request';
@@ -17,16 +17,18 @@ import { generalCandidateTooltip } from './info';
 import { buildGraceView, graceChoiceCard, isGraceBatchedDistribution, markGracePicked, nextGraceState } from './grace';
 import type { GraceState } from './grace';
 import {
-  armWeapon,
-  buildSkillButtons,
-  canArmWeapon,
-  firstViewAsCandidate,
-  isSpearVirtualCard,
-  toggleWeaponPick,
-  weaponBannerText,
-  weaponCandidateForPick,
-} from './r4-interactions';
-import type { WeaponModeState } from './r4-interactions';
+  deriveViewAsPlans,
+  enterViewAs,
+  instantSubmit,
+  setViewAsIntent,
+  toggleViewAsPick,
+  viewAsBannerText,
+  viewAsIntentOptions,
+  viewAsSourceUniverse,
+  viewAsStatus,
+} from './card-plans';
+import type { ViewAsIntent, ViewAsPickState, ViewAsPlan } from './card-plans';
+import { buildSkillButtons, canArmWeapon } from './r4-interactions';
 import {
   cancelEnabledFor,
   canConfirmCards,
@@ -38,14 +40,13 @@ import {
   emptyPlay,
   multiChoiceSelectable,
   pickCard,
-  selectedVirtualSubcardIds,
   toggleDiscardCard,
   toggleTarget,
 } from './selection';
 import type { DiscardSelection, PlaySelection } from './selection';
 import { watchStage } from './stage';
 import { Table, seatFrameFor } from './table';
-import type { BannerView, EffectView, HandView, PlayedView, SeatView, TableView } from './table';
+import type { BannerView, EffectView, EquipSlotState, HandView, PlayedView, SeatView, TableView } from './table';
 import './style.css';
 
 /**
@@ -429,8 +430,11 @@ function exportLog(): void {
 let checked = false;
 let current: UiRequest | undefined;
 let play: PlaySelection = emptyPlay;
-/** R4：丈八蛇矛待选牌 UI 状态；最终仍落到引擎 use-card 候选的 Spear 虚拟【杀】 */
-let weaponMode: WeaponModeState | null = null;
+/**
+ * phase43：原位选牌模式（所有出牌 ViewAs + 丈八蛇矛统一状态）。只记技能 key、已选实体牌 id 与意图；
+ * 匹配到的虚拟牌只作为派生结果写进 `play.card` 供目标/确认/提交，不再成为手牌行节点。
+ */
+let viewAs: ViewAsPickState | null = null;
 let discard: DiscardSelection = emptyDiscard;
 let chosenPlayers: Player[] = [];
 /** phase42 五谷丰登展示态：亮出全部牌 + 已选者；Finished/重开清空（不是询问态，超时/结清不清） */
@@ -460,6 +464,7 @@ const table = new Table(stage, {
   },
   onRestart: () => restartGame(),
   onGracePick: (card) => onGracePick(card),
+  onViewAsIntent: (intent) => onViewAsIntent(intent),
 });
 
 watchStage(stage);
@@ -467,15 +472,15 @@ watchStage(stage);
 // R4：Q 触发第一个可用武将技能按钮；Esc 取消丈八蛇矛待选牌（不改变引擎规则）
 window.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.key === 'Escape' && weaponMode) {
+  if (event.key === 'Escape' && viewAs) {
     event.preventDefault();
-    cancelWeaponMode();
+    exitViewAsMode();
     return;
   }
   if (event.key === 'q' || event.key === 'Q') {
     const request = current;
     if (!request) return;
-    const first = buildSkillButtons(human, request, playableCards()).find((each) => each.enabled);
+    const first = buildSkillButtons(human, request, playableCards(), viewAs?.skill).find((each) => each.enabled);
     if (!first) return;
     event.preventDefault();
     onSkillClick(first.skill);
@@ -654,50 +659,47 @@ function buildView(): TableView {
   const request = current;
   const playable = playableCards();
   const graceView = buildGraceView(grace, request, human);
-  // select-cards（主动技选牌）：候选牌仅「已选 || 已选数 < max」时可点；达上限后未选牌置灰，已选牌保留可点取消
+  // ViewAs 模式只在出牌询问里有意义（present/clearPendingUi/提交都会清状态，这里再按询问种类兜底）
+  const mode = viewAs && request?.kind === 'use-card' ? viewAs : null;
+  const plans: readonly ViewAsPlan[] = mode ? deriveViewAsPlans(playable) : [];
+  const status = mode ? viewAsStatus(plans, mode) : undefined;
+  // select-cards / discard（成本、弃牌、响应选源）：候选牌仅「已选 || 已选数 < 上限」时可点；达上限后未选牌置灰，已选牌保留可点取消
   const selectableNow = (cardId: number): boolean => {
     if (request?.kind === 'select-cards') {
       return cardChoiceSelectable(request.req.candidates, discard.cards, request.req.max, cardId);
     }
+    if (request?.kind === 'discard') {
+      return cardChoiceSelectable(request.req.candidates, discard.cards, request.req.count, cardId);
+    }
     return playable.some((each) => each.card.id === cardId);
   };
-  // UX-1：选中的主动候选若是虚拟牌，它的真实子牌在手牌区同步高亮（selected），让人看清这一选会消耗哪几张牌。
-  // 只读展示，不改变选牌/提交逻辑（点虚拟候选仍是唯一应答方式）。
-  const sourceSubcards = selectedVirtualSubcardIds(play.card);
-  const weaponArmed = weaponMode !== null && request?.kind === 'use-card';
-  const weaponCandidate = weaponArmed ? weaponCandidateForPick(playable, weaponMode) : undefined;
-  const hand: HandView[] = human.hand.map((card) => ({
-    card,
-    selectable: weaponArmed ? true : selectableNow(card.id),
-    selected: weaponArmed
-      ? weaponMode!.pickedIds.includes(card.id)
-      : play.card?.id === card.id ||
-        sourceSubcards.has(card.id) ||
-        discard.cards.some((each) => each.id === card.id),
-  }));
-  // 不在手里的候选也要有节点，否则人类点不到：转化候选（丈八蛇矛合成的【杀】）
-  // 与弃牌询问里的装备区牌，两条都走这里。R4 丈八待选态只显示实体手牌，由纯函数匹配引擎候选。
-  const inHand = new Set(human.hand.map((card) => card.id));
-  for (const each of weaponArmed ? [] : playable) {
-    if (inHand.has(each.card.id)) continue;
-    // 转化候选（虚拟牌）写明由哪些实体子牌转化；弃牌询问里装备区的真实牌没有来源标签
-    const sourceLabel = virtualSourceLabel(each.card, (id) => room.getCard(id));
-    const sourceBadge = virtualSourceBadge(each.card, (id) => room.getCard(id));
-    hand.push({
-      card: each.card,
-      selectable: selectableNow(each.card.id),
-      selected:
-        play.card?.id === each.card.id ||
-        sourceSubcards.has(each.card.id) ||
-        discard.cards.some((c) => c.id === each.card.id),
-      extra: true,
-      ...(sourceLabel ? { sourceLabel } : {}),
-      ...(sourceBadge ? { sourceBadge } : {}),
-      // 虚拟转化候选没有自己的卡图：用第一张实体子牌的牌面作背景
-      ...(each.card.id < 0 && each.card.subcards?.length
-        ? { faceObject: room.getCard(each.card.subcards[0]!)?.objectName }
-        : {}),
-    });
+  // phase43：手牌行只渲染真实手牌。ViewAs 模式中 selected = 已选实体 id；eligible = 还能加入的源牌；
+  // 其余（含普通可出的牌）在模式内一律 blocked，直到退出模式。普通询问维持原 selected 来源。
+  const hand: HandView[] = human.hand.map((card) => {
+    if (mode && status) {
+      const selected = status.picked.has(card.id);
+      return { card, selectable: selected || status.eligible.has(card.id), selected };
+    }
+    return {
+      card,
+      selectable: selectableNow(card.id),
+      selected: play.card?.id === card.id || discard.cards.some((each) => each.id === card.id),
+    };
+  });
+  // phase43：装备区真实牌只在底栏原槽标记；只投影自己装备里确实属于当前候选/技能计划的牌。
+  // 未参与的槽不出现在 equipStates 里 → 渲染保持原样且不可点。
+  const equipStates: Partial<Record<EquipSlot, EquipSlotState>> = {};
+  for (const [slot, card] of human.equips) {
+    if (mode && status) {
+      const universe = viewAsSourceUniverse(plans, mode.skill);
+      const selected = status.picked.has(card.id);
+      if (!universe.has(card.id) && !selected) continue;
+      equipStates[slot] = { selectable: selected || status.eligible.has(card.id), selected };
+    } else if (request && (request.kind === 'discard' || request.kind === 'select-cards' || request.kind === 'card')) {
+      if (!playable.some((each) => each.card.id === card.id)) continue;
+      const selected = discard.cards.some((each) => each.id === card.id) || play.card?.id === card.id;
+      equipStates[slot] = { selectable: selected || selectableNow(card.id), selected };
+    }
   }
 
   const candidate = playCandidate();
@@ -726,22 +728,32 @@ function buildView(): TableView {
         : {}),
   }));
 
-  const skillButtons = buildSkillButtons(human, request, playable);
-  const weaponText = weaponMode
-    ? weaponBannerText(
-        weaponMode,
-        weaponCandidate,
-        play.targets.length,
-        weaponCandidate ? canConfirmPlay(weaponCandidate, play) : false,
-      )
-    : '';
+  const skillButtons = buildSkillButtons(human, request, playable, mode?.skill ?? undefined);
+  const matched = status?.matched;
+  const viewText =
+    mode && status
+      ? viewAsBannerText(plans, mode, {
+          selectedTargets: play.targets.length,
+          confirmable: matched ? canConfirmPlay(matched.candidate, play) : false,
+        })
+      : '';
+  const viewAsIntents =
+    mode && status
+      ? viewAsIntentOptions(plans, mode).map((option) => ({
+          intent: option.intent,
+          label: option.label,
+          pressed: option.pressed,
+        }))
+      : [];
 
   return {
     hand,
     seats,
     skillButtons,
-    weaponMode: weaponMode !== null,
+    equipStates,
+    weaponMode: mode?.skill === 'Spear',
     weaponCanArm: canArmWeapon(human, request, playable),
+    viewAsIntents,
     confirmEnabled: canConfirm(),
     // 面板类询问由面板上的选项应答，别让「取消」看起来可用——点了也是没反应，
     // 而那条询问最后只能等兜底超时。forced 选牌（好施强制给一半 / 拼点目标必须亮牌）
@@ -751,8 +763,8 @@ function buildView(): TableView {
       cancelEnabledFor(current.kind, current.kind === 'select-cards' && current.req.forced === true),
     played: feed,
     ...(subtitle ? { subtitle } : {}),
-    ...(weaponMode
-      ? { banner: { text: weaponText, tone: 'act' as const } }
+    ...(mode && viewText
+      ? { banner: { text: viewText, tone: 'act' as const } }
       : bannerFor()
         ? { banner: bannerFor() }
         : {}),
@@ -860,14 +872,31 @@ function onGracePick(card: Card): void {
 }
 
 function onCardClick(card: Card): void {
+  handleCardPick(card);
+}
+
+/**
+ * 一张实体牌被点（手牌节点，或底栏装备槽上的真实装备）。
+ * - ViewAs 模式：只操作统一模式的 pickedIds，再从引擎既有虚拟候选中派生匹配；
+ * - 单牌即选（active select-cards 1/1、discard viewAs 1 张）：点合法牌一次立即提交该真实 Card；
+ * - 其余真实选牌/弃牌：原位 toggle（多牌 m/n，达上限未选不再可点）；普通出牌：选真实牌/走已有目标流程。
+ */
+function handleCardPick(card: Card): void {
   const request = current;
   if (!request) return;
-  if (weaponMode) {
-    toggleWeaponCard(card);
+  if (viewAs) {
+    toggleViewAsCard(card.id);
     return;
   }
+  if (instantSubmit(request) && (request.kind === 'select-cards' || request.kind === 'discard')) {
+    const chosen = request.req.candidates.find((each) => each.id === card.id);
+    if (chosen) {
+      submitInstant(chosen);
+      return;
+    }
+  }
   if (request.kind === 'discard') {
-    discard = toggleDiscardCard(request.req.candidates, discard, card);
+    discard = toggleDiscardCard(request.req.candidates, discard, card, request.req.count);
   } else if (request.kind === 'select-cards') {
     discard = toggleDiscardCard(request.req.candidates, discard, card, request.req.max);
   } else if (playableCards().some((each) => each.card.id === card.id)) {
@@ -876,64 +905,147 @@ function onCardClick(card: Card): void {
   render();
 }
 
+/** 单牌即选：直接交回当前询问候选里的那张真实 Card，然后按既有提交路径清理界面状态。 */
+function submitInstant(card: Card): void {
+  const request = current;
+  if (!request || (request.kind !== 'select-cards' && request.kind !== 'discard')) return;
+  if (!request.req.candidates.some((each) => each.id === card.id)) return;
+  humanAgent.submit([card]);
+  resetInteractionState();
+  table.hideChooser();
+  render();
+}
+
+/** 一次应答交回后清掉的临时选择态（确定/取消、单牌即选共用）；不动引擎与日志。 */
+function resetInteractionState(): void {
+  play = emptyPlay;
+  viewAs = null;
+  discard = emptyDiscard;
+  chosenPlayers = [];
+  current = undefined;
+  lastAsked = undefined;
+}
+
+// ── phase43：原位选牌模式（出牌 ViewAs + 丈八蛇矛统一状态机） ────────────────────
+
+function enterViewAsMode(skill: string): void {
+  if (current?.kind !== 'use-card') return;
+  const plans = deriveViewAsPlans(playableCards());
+  if (!plans.some((plan) => plan.skill === skill)) return;
+  viewAs = enterViewAs(skill);
+  // 进入模式先清掉普通选牌（真实牌或上一模式的派生预览），不扣任何牌
+  play = emptyPlay;
+  render();
+}
+
+/** 退出模式（Esc / 取消 / 再点技能钮或武器）：清空已选与待出虚拟预览/目标，不提交、不扣牌。 */
+function exitViewAsMode(): void {
+  viewAs = null;
+  play = emptyPlay;
+  render();
+}
+
 /**
- * 右键确认出牌：仅当处于出牌询问、右键的正是已选中牌、且已满足确定条件（目标选够）时触发；
- * 与「确定」按钮走完全相同的 submitCurrent(true) 路径。右键不选牌、不取消、不翻牌。
+ * 由已选实体 id 重新派生：匹配到引擎既有虚拟候选时写进 `play.card` 作为唯一结果预览/提交引用；
+ * 未选够/取消/意图未定则清预览。目标沿用现有出牌流程：需目标的候选只在合法目标唯一时预选（R4 既有体验），
+ * 多个目标仍由玩家点选；匹配的虚拟候选变化时旧目标失效。
+ */
+function refreshViewAsSelection(plans: readonly ViewAsPlan[]): void {
+  if (!viewAs || current?.kind !== 'use-card') return;
+  const matched = viewAsStatus(plans, viewAs).matched;
+  if (!matched) {
+    play = emptyPlay;
+    return;
+  }
+  if (play.card?.id === matched.candidate.card.id) return;
+  play = pickCard(emptyPlay, matched.candidate.card);
+  if (matched.candidate.targets.length === 0) return;
+  const legal = legalTargetsFor(matched.candidate);
+  if (legal.length === 1) play = { card: matched.candidate.card, targets: [legal[0]!] };
+}
+
+/** 模式内点选一张实体牌（手牌或装备槽的原件）：合法 → 加入/取消；不合法 → 忽略。 */
+function toggleViewAsCard(cardId: number): void {
+  if (!viewAs || current?.kind !== 'use-card') return;
+  const plans = deriveViewAsPlans(playableCards());
+  const before = viewAs;
+  const next = toggleViewAsPick(plans, before, cardId);
+  viewAs = next;
+  if (next !== before) refreshViewAsSelection(plans);
+  render();
+}
+
+/** 同源多意图（连环：使用【铁索连环】/重铸）切换：重新匹配对应引擎候选，旧意图下的预览/目标失效。 */
+function onViewAsIntent(intent: ViewAsIntent): void {
+  if (!viewAs || current?.kind !== 'use-card') return;
+  const plans = deriveViewAsPlans(playableCards());
+  const next = setViewAsIntent(plans, viewAs, intent);
+  if (next === viewAs) return;
+  viewAs = next;
+  refreshViewAsSelection(plans);
+  render();
+}
+
+/**
+ * 右键确认出牌：ViewAs 模式下只有已匹配到引擎候选、且满足确定条件（目标选够）才提交；
+ * 其余沿用原规则（出牌询问 + 右键的正是已选中牌 + 已满足确定条件）。始终走 submitCurrent(true)。
  */
 function onCardConfirm(card: Card): void {
-  if (weaponMode) {
-    // 丈八待选：只认引擎 Spear 虚拟【杀】候选；两张已选且目标满足（或固定目标）才提交。
-    const matched = weaponCandidateForPick(playableCards(), weaponMode);
-    if (!matched || !canConfirmPlay(matched, play)) {
+  const request = current;
+  if (!request) return;
+  if (viewAs && request.kind === 'use-card') {
+    const plans = deriveViewAsPlans(playableCards());
+    const matched = viewAsStatus(plans, viewAs).matched;
+    if (!matched || play.card?.id !== matched.candidate.card.id || !canConfirmPlay(matched.candidate, play)) {
       render();
       return;
     }
     submitCurrent(true);
     return;
   }
-  if (!canRightClickConfirm(current?.kind, play, playCandidate(), card.id)) return;
+  if (!canRightClickConfirm(request.kind, play, playCandidate(), card.id)) return;
   submitCurrent(true);
 }
 
-/** R4：选中/取消丈八待选牌后，把 play 同步为引擎给出的对应 Spear 虚拟【杀】候选（不新建牌）。 */
-function refreshWeaponSelection(): void {
-  if (!weaponMode) return;
-  const matched = weaponCandidateForPick(playableCards(), weaponMode);
-  if (!matched) {
-    if (play.card && isSpearVirtualCard(play.card)) play = emptyPlay;
-    return;
-  }
-  play = pickCard(emptyPlay, matched.card);
-  // 真实【杀】需要目标：合法目标唯一时预选它（如 1v1），多个目标仍需玩家点选。
-  const legal = legalTargetsFor(matched);
-  if (legal.length === 1) play = { card: matched.card, targets: [legal[0]!] };
-}
-
-function toggleWeaponCard(card: Card): void {
-  if (!weaponMode) return;
-  if (!human.hand.some((each) => each.id === card.id)) return;
-  weaponMode = toggleWeaponPick(weaponMode, human.hand.map((each) => each.id), card.id);
-  refreshWeaponSelection();
-  render();
-}
-
-function cancelWeaponMode(): void {
-  weaponMode = null;
-  if (play.card && isSpearVirtualCard(play.card)) play = emptyPlay;
-  render();
-}
-
-/** R4：点击自己的丈八蛇矛 → 进入待选牌（再点取消）。其余装备不触发。 */
+/**
+ * 点击自己底栏装备槽（原件）：
+ * 1. ViewAs 模式：再点丈八蛇矛退出；其余装备若属于当前技能计划则原位 toggle（可选/已选/不可点）；
+ *    不属于当前技能但装备着丈八蛇矛且引擎给出 Spear 候选 → 干净切到丈八模式；
+ * 2. 当前询问（成本弃牌 / 响应选源 / 改判选牌）确实把这张装备列为候选 → 与手牌同一 toggle/单牌即选路径；
+ * 3. 普通出牌询问里装备丈八蛇矛且有 Spear 候选 → 进入丈八原位选牌模式。
+ */
 function onEquipClick(card: Card): void {
-  if (card.objectName !== 'Spear') return;
-  if (weaponMode) {
-    cancelWeaponMode();
+  const request = current;
+  if (!request) return;
+  if (viewAs) {
+    if (viewAs.skill === 'Spear' && card.objectName === 'Spear') {
+      exitViewAsMode();
+      return;
+    }
+    const plans = deriveViewAsPlans(playableCards());
+    const before = viewAs;
+    const next = toggleViewAsPick(plans, before, card.id);
+    if (next !== before) {
+      viewAs = next;
+      refreshViewAsSelection(plans);
+      render();
+      return;
+    }
+    // 属于当前技能计划但此刻不可加入（如已选满 / 意图未定）→ 吞掉点击；不改走武器入口
+    if (viewAsSourceUniverse(plans, before.skill).has(card.id)) return;
+    if (card.objectName === 'Spear' && canArmWeapon(human, request, playableCards())) {
+      enterViewAsMode('Spear');
+    }
     return;
   }
-  if (!canArmWeapon(human, current, playableCards())) return;
-  weaponMode = armWeapon();
-  play = emptyPlay;
-  render();
+  const playable = playableCards();
+  if (playable.some((each) => each.card.id === card.id)) {
+    handleCardPick(card);
+    return;
+  }
+  if (card.objectName === 'Spear' && canArmWeapon(human, request, playable)) {
+    enterViewAsMode('Spear');
+  }
 }
 
 function onTileClick(player: Player): void {
@@ -960,10 +1072,14 @@ function onTileClick(player: Player): void {
   render();
 }
 
-/** 确定 / 取消。`ok=false` 一律按「放弃」——引擎把「放弃」当合法应答 */
+/** 确定 / 取消。`ok=false` 在普通询问按「放弃」交给引擎；ViewAs 模式内取消只退出模式、不提交也不扣牌。 */
 function submitCurrent(ok: boolean): void {
   const request = current;
   if (!request) return;
+  if (!ok && viewAs && request.kind === 'use-card') {
+    exitViewAsMode();
+    return;
+  }
   switch (request.kind) {
     case 'use-card': {
       const answer = ok ? playAnswer(playCandidate(), play) : null;
@@ -1011,27 +1127,23 @@ function submitCurrent(ok: boolean): void {
     default:
       break;
   }
-  play = emptyPlay;
-  weaponMode = null;
-  discard = emptyDiscard;
-  chosenPlayers = [];
-  current = undefined;
-  lastAsked = undefined;
+  resetInteractionState();
   table.hideChooser();
   render();
 }
 
 /**
- * R4 技能按钮统一入口（手牌左侧）：
+ * 技能按钮统一入口（手牌左侧）：
  * - active：交回现有 humanAgent.submit({skill}) → engine room.invokeActiveSkill；
  * - invoke：引擎正询问 SkillInvoke，确认走 submitCurrent(true)；
- * - viewAs（龙胆）：选中引擎当前请求里已有的 `viewAsSkill==='longdan'` 真实候选，后续目标/确定仍原路径。
+ * - viewAs（奇袭/武圣/龙胆/国色/乱击/双雄/断粮/连环/火计…）：点击进入该技能原位选牌模式（按下态），
+ *   再点同一技能钮退出；不再替玩家选第一张虚拟候选。切换另一可用技能 = 以新模式重新开始。
  */
 function onSkillClick(skill: string): void {
   const request = current;
   if (!request) return;
   const playable = playableCards();
-  const button = buildSkillButtons(human, request, playable).find((each) => each.skill === skill);
+  const button = buildSkillButtons(human, request, playable, viewAs?.skill).find((each) => each.skill === skill);
   if (!button || !button.enabled) return;
   if (button.action === 'active') {
     const options =
@@ -1039,7 +1151,7 @@ function onSkillClick(skill: string): void {
         ? ((request.req as { activeSkills?: readonly { skill: string }[] }).activeSkills ?? [])
         : [];
     if (!options.some((option) => option.skill === skill)) return;
-    weaponMode = null;
+    viewAs = null;
     humanAgent.submit({ skill });
     return;
   }
@@ -1048,11 +1160,11 @@ function onSkillClick(skill: string): void {
     return;
   }
   if (button.action === 'viewAs') {
-    const candidate = firstViewAsCandidate(skill, playable);
-    if (!candidate) return;
-    weaponMode = null;
-    play = pickCard(emptyPlay, candidate);
-    render();
+    if (viewAs?.skill === skill) {
+      exitViewAsMode();
+      return;
+    }
+    enterViewAsMode(skill);
   }
 }
 
@@ -1061,7 +1173,7 @@ function present(request: UiRequest | undefined): void {
   if (!request) return;
   current = request;
   play = emptyPlay;
-  weaponMode = null;
+  viewAs = null;
   discard = emptyDiscard;
   chosenPlayers = [];
   gx = request.kind === 'guanxing' ? { top: [...request.req.cards], bottom: [] } : null;
@@ -1083,7 +1195,7 @@ function clearPendingUi(): void {
   current = undefined;
   lastAsked = undefined;
   play = emptyPlay;
-  weaponMode = null;
+  viewAs = null;
   discard = emptyDiscard;
   chosenPlayers = [];
   gx = null;
@@ -1117,7 +1229,7 @@ function beginGame(): void {
   checked = false;
   current = undefined;
   play = emptyPlay;
-  weaponMode = null;
+  viewAs = null;
   discard = emptyDiscard;
   chosenPlayers = [];
   grace = undefined;

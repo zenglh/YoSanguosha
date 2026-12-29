@@ -5,22 +5,22 @@ import type { Card, CardCandidate, Player as PlayerType } from '../src/engine';
 import { playAnswer } from '../src/web/answer';
 import { equipmentTooltip } from '../src/web/info';
 import {
-  armWeapon,
   buildSkillButtons,
   canArmWeapon,
-  firstViewAsCandidate,
   isSpearVirtualCard,
-  idleWeaponMode,
   judgeTapAttrs,
   JUDGE_TAP_CLASS,
   JUDGE_TAP_ORIENTATION,
   spearCandidates,
-  toggleWeaponPick,
-  weaponBannerText,
-  weaponCandidateForPick,
 } from '../src/web/r4-interactions';
+import {
+  deriveViewAsPlans,
+  enterViewAs,
+  toggleViewAsPick,
+  viewAsBannerText,
+  viewAsStatus,
+} from '../src/web/card-plans';
 import { recorder } from './helpers';
-import type { WeaponModeState } from '../src/web/r4-interactions';
 
 /** R4 Web 交互纯逻辑 + 真实引擎 Spear 候选匹配（node 环境，无 DOM） */
 
@@ -44,9 +44,14 @@ describe('R4 技能按钮（手牌左侧）', () => {
     const virtualSlash = virtual(-10, 'longdan', [3]);
     const playable = [cand(plain(1)), cand(virtualSlash)];
     const enabled = buildSkillButtons(zhaoyun, useReq(), playable);
-    expect(enabled[0]).toMatchObject({ skill: 'longdan', action: 'viewAs', enabled: true });
-    expect(enabled[0]?.reason).toContain('1 个');
-    expect(firstViewAsCandidate('longdan', playable)).toBe(virtualSlash);
+    expect(enabled[0]).toMatchObject({ skill: 'longdan', action: 'viewAs', enabled: true, pressed: false });
+    // phase43：不再描述「选择 N 个候选之一」或替玩家取第一张；入口只进入原位选牌模式
+    expect(enabled[0]?.reason).toContain('进入【龙胆】模式');
+    expect(enabled[0]?.reason).toContain('原位选择');
+    const pressed = buildSkillButtons(zhaoyun, useReq(), playable, 'longdan');
+    expect(pressed[0]).toMatchObject({ skill: 'longdan', action: 'viewAs', pressed: true });
+    expect(pressed[0]?.reason).toContain('模式进行中');
+    expect(pressed[0]?.reason).toContain('退出');
   });
 
   it('引擎 SkillInvoke 询问时可点击确认；被动/触发技能不在时机时置灰', () => {
@@ -70,58 +75,79 @@ describe('R4 技能按钮（手牌左侧）', () => {
   });
 });
 
-describe('R4 丈八蛇矛待选牌（真实引擎候选）', () => {
+describe('R4 丈八蛇矛 → phase43 统一原位计划（真实引擎候选）', () => {
   const human = (): { equips: Map<string, Card> } => ({ equips: new Map([['weapon', { objectName: 'Spear' } as Card]]) });
+  // 引擎真实 spearPairs 不设 viewAsSkill：这里同样不设，由 id<0 + slash + 两张子牌归为 Spear
   const spearSlash = (first: number, second: number, id = -10, subOrder: 'same' | 'reversed' = 'same'): Card =>
-    virtual(id, 'Spear', subOrder === 'same' ? [first, second] : [second, first]);
+    ({ ...virtual(id, '', subOrder === 'same' ? [first, second] : [second, first]), viewAsSkill: undefined });
   const playable = [cand(plain(1)), cand(plain(2)), cand(plain(3)), cand(spearSlash(1, 2)), cand(spearSlash(1, 3), [])];
+  const plans = deriveViewAsPlans(playable);
 
-  it('只有装备丈八蛇矛且引擎给出 Spear 候选的普通出牌询问才能进入待选', () => {
+  it('只有装备丈八蛇矛且引擎给出 Spear 候选的出牌询问才能点武器进入模式；追刀/借刀窗口有 Spear 候选也走同一模式', () => {
     expect(canArmWeapon(human() as never, useReq(), playable)).toBe(true);
     expect(canArmWeapon({ equips: new Map([['weapon', { objectName: 'Axe' } as Card]]) } as never, useReq(), playable)).toBe(false);
     expect(canArmWeapon(human() as never, undefined, playable)).toBe(false);
     const bladeReq = { kind: 'use-card', player: {} as PlayerType, req: { candidates: [], purpose: 'blade' } } as Parameters<typeof canArmWeapon>[1];
-    expect(canArmWeapon(human() as never, bladeReq, playable)).toBe(false);
-    expect(canArmWeapon(human() as never, useReq(), [cand(plain(1))])).toBe(false);
+    // phase43：虚拟候选不再克隆进手牌，purpose 窗口若引擎给了 Spear 候选，必须能从武器进入同一原位模式
+    expect(canArmWeapon(human() as never, bladeReq, playable)).toBe(true);
+    expect(canArmWeapon(human() as never, bladeReq, [cand(plain(1))])).toBe(false);
+    // 非 use-card（响应求杀 discard viewAs / 成本选牌）不从此入口进入
+    const discardReq = { kind: 'discard', player: {} as PlayerType, req: { count: 2, candidates: [], reason: 'Spear', purpose: 'viewAs' } } as Parameters<typeof canArmWeapon>[1];
+    expect(canArmWeapon(human() as never, discardReq, playable)).toBe(false);
     expect(spearCandidates(playable).map((c) => c.id)).toEqual([-10, -10]);
-    expect(idleWeaponMode).toBeNull();
+    expect(plans).toHaveLength(2);
+    expect(plans.every((plan) => plan.skill === 'Spear' && plan.recast === false)).toBe(true);
   });
 
-  it('点选手牌：最多 2 张，再点取消重选；1 张不匹配引擎候选、不能确认', () => {
-    let state: WeaponModeState | null = armWeapon();
-    expect(state).toEqual({ weapon: 'Spear', pickedIds: [] });
-    state = toggleWeaponPick(state, [1, 2, 3], 1);
-    expect(state?.pickedIds).toEqual([1]);
-    expect(weaponCandidateForPick(playable, state)).toBeUndefined();
-    expect(weaponBannerText(state, undefined, 0, false)).toContain('已选 1/2');
-    expect(weaponBannerText(state, undefined, 0, false)).toContain('只选 1 张不能确认');
-    state = toggleWeaponPick(state, [1, 2, 3], 1);
-    expect(state?.pickedIds).toEqual([]);
-    state = toggleWeaponPick(state, [1, 2, 3], 99);
-    expect(state?.pickedIds).toEqual([]);
-    state = toggleWeaponPick(toggleWeaponPick(state, [1, 2, 3], 1), [1, 2, 3], 2);
-    expect(state?.pickedIds).toEqual([1, 2]);
-    const full = toggleWeaponPick(state, [1, 2, 3], 3);
-    expect(full?.pickedIds).toEqual([1, 2]);
-    const matched = weaponCandidateForPick(playable, full);
-    expect(matched?.card.viewAsSkill).toBe('Spear');
-    expect([...(matched?.card.subcards ?? [])].sort()).toEqual([1, 2]);
-    expect(matched?.card.id).toBe(-10);
-    expect(playable).toContain(matched);
+  it('点选手牌：最多 2 张，再点取消重选；1 张不匹配引擎候选、不能确认；未 armed 时无任何虚拟节点来源', () => {
+    let state = enterViewAs('Spear');
+    expect(state).toEqual({ skill: 'Spear', pickedIds: [] });
+    let status = viewAsStatus(plans, state);
+    expect([...status.eligible].sort()).toEqual([1, 2, 3]);
+    expect(status.matched).toBeUndefined();
+    state = toggleViewAsPick(plans, state, 1);
+    expect(state.pickedIds).toEqual([1]);
+    status = viewAsStatus(plans, state);
+    expect(status.matched).toBeUndefined();
+    // 首张之后只允许可与之配对完成计划的牌（1+2、1+3；不含 1 自己、不含不在任何计划里的 99）
+    expect([...status.eligible].sort()).toEqual([2, 3]);
+    expect(toggleViewAsPick(plans, state, 99)).toBe(state);
+    expect(viewAsBannerText(plans, state, { selectedTargets: 0, confirmable: false })).toContain('已选 1/2');
+    expect(viewAsBannerText(plans, state, { selectedTargets: 0, confirmable: false })).toContain('只选 1 张不能确认');
+    state = toggleViewAsPick(plans, state, 1);
+    expect(state.pickedIds).toEqual([]);
+    state = toggleViewAsPick(plans, toggleViewAsPick(plans, state, 1), 2);
+    expect(state.pickedIds).toEqual([1, 2]);
+    const full = toggleViewAsPick(plans, state, 3);
+    expect(full).toBe(state); // 满额后点未选牌忽略（先取消再重选）
+    const matched = viewAsStatus(plans, full).matched;
+    expect(matched?.candidate.card.viewAsSkill).toBeUndefined();
+    expect(matched?.candidate.card.id).toBe(-10);
+    expect(matched?.sourceIds).toEqual([1, 2]);
+    expect(playable).toContain(matched?.candidate);
   });
 
-  it('子牌顺序无关；取消重选到另一组匹配另一候选；提示区分需目标/可确认', () => {
-    const reversed = weaponCandidateForPick(playable, { weapon: 'Spear', pickedIds: [2, 1] });
-    expect(reversed?.card.id).toBe(-10);
-    const other = weaponCandidateForPick(playable, { weapon: 'Spear', pickedIds: [1, 3] });
-    expect(other?.card).toBe(playable[4]?.card);
-    expect(weaponCandidateForPick(playable, { weapon: 'Spear', pickedIds: [2, 3] })).toBeUndefined();
-    expect(weaponBannerText(armWeapon(), undefined, 0, false)).toContain('请选择 2 张手牌当【杀】使用');
-    expect(weaponBannerText({ weapon: 'Spear', pickedIds: [1, 2] }, playable[3], 0, false)).toContain('请点击目标角色');
-    expect(weaponBannerText({ weapon: 'Spear', pickedIds: [1, 2] }, playable[3], 1, true)).toContain('右键确认或点击确定');
+  it('子牌顺序无关；取消重选到另一组匹配另一候选；横幅给出单枚结果预览与目标/确认指引', () => {
+    const reversed = viewAsStatus(plans, { skill: 'Spear', pickedIds: [2, 1] }).matched;
+    expect(reversed?.candidate.card.id).toBe(-10);
+    const other = viewAsStatus(plans, { skill: 'Spear', pickedIds: [1, 3] }).matched;
+    expect(other?.candidate).toBe(playable[4]);
+    expect(viewAsStatus(plans, { skill: 'Spear', pickedIds: [2, 3] }).matched).toBeUndefined();
+    const zero = viewAsBannerText(plans, enterViewAs('Spear'), { selectedTargets: 0, confirmable: false });
+    expect(zero).toContain('请选择 2 张牌当作【杀】使用');
+    expect(zero).toContain('已选 0/2');
+    expect(zero).toContain('丈八蛇矛');
+    const partial = viewAsBannerText(plans, { skill: 'Spear', pickedIds: [1] }, { selectedTargets: 0, confirmable: false });
+    expect(partial).toContain('已选 1/2');
+    expect(partial).toContain('只选 1 张不能确认');
+    const readyNoTarget = viewAsBannerText(plans, { skill: 'Spear', pickedIds: [1, 2] }, { selectedTargets: 0, confirmable: false });
+    expect(readyNoTarget).toContain('将作为【杀】使用（丈八蛇矛）');
+    expect(readyNoTarget).toContain('请点击目标角色');
+    const ready = viewAsBannerText(plans, { skill: 'Spear', pickedIds: [1, 2] }, { selectedTargets: 1, confirmable: true });
+    expect(ready).toContain('右键确认或点击确定');
   });
 
-  it('真实引擎：装备丈八蛇矛 + 两张手牌 → usableCardsOf 给出 viewAsSkill=Spear 虚拟【杀】，待选匹配并可由 playAnswer 提交', () => {
+  it('真实引擎：装备丈八蛇矛 + 两张手牌 → usableCardsOf 给出 Spear 虚拟【杀】，原位 toggle 匹配并由 playAnswer 提交', () => {
     const room = new Room({ seed: 1, presenter: recorder() });
     const a = room.addPlayer(new Player(0, 0, 'A', 4, new AiAgent()));
     const b = room.addPlayer(new Player(1, 1, 'B', 4, new AiAgent()));
@@ -145,19 +171,23 @@ describe('R4 丈八蛇矛待选牌（真实引擎候选）', () => {
     expect(realSpears[0]?.card.viewAsSkill).toBeUndefined();
     expect(realSpears[0]?.card.id).toBeLessThan(0);
     expect(realSpears[0]?.card.subcards).toHaveLength(2);
-    let state: WeaponModeState | null = armWeapon();
-    state = toggleWeaponPick(state, a.hand.map((c) => c.id), hand[0]!.id);
-    expect(weaponCandidateForPick(engineCandidates, state)).toBeUndefined();
-    state = toggleWeaponPick(state, a.hand.map((c) => c.id), hand[1]!.id);
-    const matched = weaponCandidateForPick(engineCandidates, state);
-    expect(matched).toBe(realSpears[0]);
-    expect(matched?.card.viewAsSkill).toBeUndefined();
-    expect(matched?.card.objectName).toBe('slash');
-    expect([...(matched?.card.subcards ?? [])].sort()).toEqual(hand.map((c) => c.id).sort());
-    expect(matched?.targets.map((t) => t.seat)).toContain(b.seat);
-    const selection = { card: matched!.card, targets: [b] };
-    const answer = playAnswer(matched, selection);
-    expect(answer?.card).toBe(matched?.card);
+    const realPlans = deriveViewAsPlans(engineCandidates);
+    expect(realPlans).toHaveLength(1);
+    expect(realPlans[0]?.skill).toBe('Spear');
+    let state = enterViewAs('Spear');
+    state = toggleViewAsPick(realPlans, state, hand[0]!.id);
+    expect(viewAsStatus(realPlans, state).matched).toBeUndefined();
+    expect(viewAsStatus(realPlans, state).eligible.has(hand[1]!.id)).toBe(true);
+    state = toggleViewAsPick(realPlans, state, hand[1]!.id);
+    const matched = viewAsStatus(realPlans, state).matched;
+    expect(matched?.candidate).toBe(realSpears[0]);
+    expect(matched?.candidate.card.viewAsSkill).toBeUndefined();
+    expect(matched?.candidate.card.objectName).toBe('slash');
+    expect([...(matched?.candidate.card.subcards ?? [])].sort()).toEqual(hand.map((c) => c.id).sort());
+    expect(matched?.candidate.targets.map((t) => t.seat)).toContain(b.seat);
+    const selection = { card: matched!.candidate.card, targets: [b] };
+    const answer = playAnswer(matched!.candidate, selection);
+    expect(answer?.card).toBe(realSpears[0]?.card);
     expect(answer?.card && isSpearVirtualCard(answer.card)).toBe(true);
     expect(answer?.card.subcards).toHaveLength(2);
     expect(answer?.targets.map((t) => t.seat)).toEqual([b.seat]);

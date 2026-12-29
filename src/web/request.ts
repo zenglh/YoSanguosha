@@ -10,6 +10,7 @@ import type {
   SelectCardsRequest,
   UseCardRequest,
 } from '../engine';
+import { instantSubmit } from './card-plans';
 import type { BannerView } from './table';
 import { cardLabel, choiceLabel, generalName, patternLabel, phaseLabel, skillLabel, suitName } from './names';
 
@@ -308,11 +309,18 @@ export function askText(request: UiRequest, human: Player): BannerView {
         const as = request.req.asCard ? patternLabel(request.req.asCard) : '牌';
         const label = request.req.reason ? `【${skillLabel(request.req.reason)}】` : '';
         return mine
-          ? {
-              text: `${label}请选择 ${request.req.count} 张牌当作${as}使用/打出（选好后点确定；点取消则放弃发动）`,
-              tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
-            }
+          ? request.req.count === 1
+            ? {
+                // phase43 单牌即选：响应/转化选源只选 1 张时点合法原位牌一次即提交；取消=放弃发动、不扣牌
+                text: `${label}请从原位高亮的手牌/装备中选择 1 张牌当作${as}使用/打出（点击一张合法牌即提交，无需再点确定；点取消则放弃发动，不扣牌）`,
+                tone: 'act',
+                countdownMs: HUMAN_TIMEOUT_MS,
+              }
+            : {
+                text: `${label}请选择 ${request.req.count} 张牌当作${as}使用/打出（已选张数见手牌区，选满后点确定；点取消则放弃发动）`,
+                tone: 'act',
+                countdownMs: HUMAN_TIMEOUT_MS,
+              }
           : waiting(`等待 ${request.player.name} 选择牌当作${as}${label}`);
       }
       return mine
@@ -350,7 +358,8 @@ export function askText(request: UiRequest, human: Player): BannerView {
         const shown = d?.revealed ? cardLabel(d.revealed) : '一张手牌';
         return mine
           ? {
-              text: `【火攻】：${d?.target?.name ?? '目标'} 展示了${shown}，是否弃置一张与之同花色的手牌？（确定弃置并对其造成 1 点火焰伤害；取消则放弃，不弃牌）`,
+              // phase43：火计弃同花色手牌是主动成本单牌（非展示手牌），点一张合法牌即提交
+              text: `【火攻】：${d?.target?.name ?? '目标'} 展示了${shown}，是否弃置一张与之同花色的手牌？（点击一张同花色的合法手牌即弃置并对其造成 1 点火焰伤害，无需再点确定；取消则放弃，不弃牌）`,
               tone: 'act',
               countdownMs: HUMAN_TIMEOUT_MS,
             }
@@ -381,10 +390,15 @@ export function askText(request: UiRequest, human: Player): BannerView {
         const beneficiary = (request.req.data as { beneficiary?: Player } | undefined)?.beneficiary;
         what = `请选择要交给 ${beneficiary?.name ?? '张角'} 的一张手牌【闪】或【闪电】`;
       }
+      // phase43 单牌即选：主动成本/选牌 min=max=1（拼点、火攻展示手牌除外）点一张合法原位牌即提交；
+      // 多牌（结姻 2、好施 n、缔盟 x…）与拼点/展示仍 toggle + 确定。forced/超时托管/取消规则不变。
+      const instant = instantSubmit(request);
       return {
         // forced（拼点目标方必须亮牌 / 好施强制给牌）：不可取消、取消按钮禁用；
         // 超时由系统按最优顺序自动选择（拼点出最大点、好施先给废牌），不是静默取前 N 张
-        text: `【${label}】：${what}（选好后点确定${request.req.forced ? '；不可取消，超时将由系统按最优顺序自动选择' : '，取消则不发动且不扣成本'}）`,
+        text: instant
+          ? `【${label}】：${what}（点击一张合法的原位牌即提交，无需再点确定；取消则不发动且不扣成本）`
+          : `【${label}】：${what}（选好后点确定${request.req.forced ? '；不可取消，超时将由系统按最优顺序自动选择' : '，取消则不发动且不扣成本'}）`,
         tone: 'act',
         countdownMs: HUMAN_TIMEOUT_MS,
       };

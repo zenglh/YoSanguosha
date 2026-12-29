@@ -125,12 +125,6 @@ export function multiChoiceSelectable(
   return chosen.length < max;
 }
 
-/** 当前选中的主动候选若为虚拟牌（id<0），其真实子牌 id 集合；用于手牌区同步高亮被消耗的源牌（只读展示） */
-export function selectedVirtualSubcardIds(selected: Pick<Card, 'id' | 'subcards'> | null): ReadonlySet<number> {
-  if (!selected || selected.id >= 0) return new Set();
-  return new Set(selected.subcards ?? []);
-}
-
 /**
  * 主动技能选牌（SelectCardsAsked）里某张候选牌此刻是否可选/高亮：
  * 必须是候选，且「已选可点取消」或「已选张数还没到 max」。达上限后未选牌置灰不可点。

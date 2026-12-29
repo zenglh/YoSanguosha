@@ -68,7 +68,7 @@
 │   │   ├─ settlement.ts    单目标结算 cardEffect（可被抵消的判定入口）
 │   │   └─ index.ts          公开入口。web 层与测试只从这里 import
 │   ├─ ai/                AI 实现（读引擎状态，不碰 DOM）
-│   ├─ web/               浏览器层：渲染、输入、HumanAgent、种子解析（seed.ts）、节拍表（pace.ts，快/慢档）、样式、五谷公共展示状态（grace.ts，phase42）
+│   ├─ web/               浏览器层：渲染、输入、HumanAgent、种子解析（seed.ts）、节拍表（pace.ts，快/慢档）、样式、五谷公共展示状态（grace.ts，phase42）、原位选牌纯状态（card-plans.ts，phase43：ViewAs 实体计划/意图/横幅/单牌即交）
 │   └─ data/
 │       ├─ *.json         我们手写的权威数据（cards.json 108 张牌表、equips.json 装备元数据、
 │       │                  generals.json 51 将、skills.json 技能名与描述）。入 git
@@ -198,6 +198,7 @@ M1 已切成 **22 个 OpenSpec change**（每个可独立验收；原 20 个，`
 - `docs/decisions/20261229-牌桌节拍与过程反馈.md` 与 `openspec/changes/phase38-polish-play-table-pacing/`（1v1 UX：节拍只挂 6 类通知导致同帧并发、牌静态替换无过程反馈；集中 `src/web/pace.ts` HOLD_MS 慢/快档、`#btnPace` 与 `?pace=`/`localStorage`、入场/描线/判定/受击叠层/回血飘字/中央字幕两行截断；引擎零改动；默认慢档 82.2s、快档 60.45s vs 原 49.5s）
 - `docs/decisions/20261229-Web端终局重开选将悬停牌桌分区与手牌花色.md` 与 `openspec/changes/phase41-web-restart-select-tooltip-hand-suit/`（phase41；含 r1 审查返修：`seed.ts` 显式后继/默认新随机、`session-gate.ts` 代号闸门、`HumanAgent.dispose`、`Table.mount` 重入安全与 `#btnRestart` 真实按钮、`info.ts generalCandidateTooltip` 51 将全技能+7 主公技、`tooltip.ts placeAnchored` 牌桌内夹取、`#app > #stage + aside.log#logPanel` 独立分区、`names.ts cardFaceMark` 实体手牌花色点数角标；引擎/数据/AI 零改动；真实浏览器证据 `tmp/ui-restart-tooltip/`、r1 `tmp/ui-restart-tooltip-fix/`、r3 `tmp/ui-restart-tooltip-fix-r3/`；待独立审查/人工验收/归档）
 - `docs/decisions/20261229-五谷丰登延迟统一发放与公共五谷区.md` 与 `openspec/changes/phase42-amazing-grace-delayed-distribution-showcase/`（phase42 五谷丰登：owner item 84 明选**有意偏离官方/上游逐人立即获得**，改为全员选完由 `onUsed` 统一真实发放、余牌弃置；新增 `Notify.AmazingGracePicked/AmazingGraceFinished`；`src/web/grace.ts` 纯状态 + `Table#graceZone` 公共五谷区显示全部 N 张、已选原位灰化标人、人类单击/Enter/Space 直接应答真实 Card 不再弹 chooser、终态一次 render 同帧各人入手；`pace.ts` Picked 420/200、Finished 700/360、五谷亮出专属 600/260；日志「选择了」公开先行、「获得了」仅统一发放后成批出现；AI/Agent/随机流/其它牌规则与 item83 选牌改造未动；新增 engine 11+web 5 例，全量 102 files/1572 tests 绿；真实产品页证据 `tmp/phase42-wugu/`；已实施，**待独立审查/人工验收**，未自称过审/验收）
+- `docs/decisions/20261229-Web端技能武器原位选牌统一.md` 与 `openspec/changes/phase43-web-inplace-card-selection/`（phase43，owner item83 明选：技能钮进入原位选牌模式/按下态、丈八保留点底栏武器进入同一状态；纯 Web `src/web/card-plans.ts` 从引擎既有候选派生实体源计划，不造牌、不改引擎合法候选/结算/AI/数据/随机流；手牌/装备槽三态冷蓝 eligible/金框✓ selected/压暗 blocked+role/tabindex/Enter-Space/焦点保持；删除 `HandView.extra`/虚拟与装备克隆/`.src-badge`/`selectedVirtualSubcardIds`，`handHeaderText` 只写真实手牌数；出牌 ViewAs 覆盖奇袭/武圣/龙胆出牌/国色/乱击/双雄/断粮/连环/火计/丈八及追刀借刀乱武窗口；连环同源使用/重铸显式意图分支；`select-cards`/`discard`/`card` 装备区真实候选原位投到底栏原槽，单牌即交 `select-cards 1/1` 与 `discard viewAs count1`，拼点/火攻展示/普通弃牌 1 张/多牌保留确定；响应 ViewAs 原位单牌即交、丈八响应两张原位 toggle+确定；新增 `tests/web-card-plans.test.ts`、更新 phase32-ux/web-r4；真实产品页证据 `tmp/phase43-cardsel/evidence/final/` 与 `report.md`；已实施，**待独立审查/人工验收**，未自称过审/验收）
 
 **写新牌型或 M2 技能前先读这些。**
 

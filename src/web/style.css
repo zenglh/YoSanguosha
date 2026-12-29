@@ -307,17 +307,22 @@ body { margin:0; background:var(--bg); color:var(--ink); overflow:hidden;
            flex:0 0 auto; background-size:contain; background-repeat:no-repeat;
            background-position:center; border:2px solid transparent;
            transition:transform .12s ease, box-shadow .12s ease; }
-/* UX-2：虚拟转化候选的可见简写角标（贴在牌面底部，不依赖悬停/触屏 title） */
-.hand .c .src-badge { position:absolute; left:0; right:0; bottom:0; z-index:2;
-           padding:1px 2px; border-radius:0 0 2px 2px;
-           background:rgba(18,12,6,.86); color:#ffe7b0;
-           font-size:clamp(9px, calc(9.5px * var(--ui)), 13px); line-height:1.15;
-           text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-           pointer-events:none; }
-.hand .c.selected .src-badge { background:rgba(60,44,20,.95); color:#fff3d0; }
-.hand .c.selectable:hover { transform:translateY(calc(-8px * var(--ui))); }
-.hand .c.selected { transform:translateY(calc(-13px * var(--ui))); box-shadow:0 0 0 2px var(--accent); border-color:var(--accent); }
-.hand .c.blocked { filter:grayscale(.85) brightness(.55); cursor:not-allowed; }
+/* phase43：手牌三态。eligible=合法未选（静置冷色描边/柔光+可点手型，hover 轻上浮）；
+   selected=已选（金色亮框+上浮+✓ 角标，仍可点击取消）；blocked=当前不可选（压暗降饱和但仍可辨认牌名花色）。
+   UX-2 的虚拟候选 .src-badge 随克隆节点一起移除：虚拟牌只在横幅预览，不再出现在手牌行。 */
+.hand .c.selectable { cursor:pointer; border-color:#6fc3ff;
+           box-shadow:0 0 0 2px rgba(111,195,255,.78), 0 0 10px rgba(111,195,255,.32); }
+.hand .c.selectable:hover { transform:translateY(calc(-6px * var(--ui)));
+           box-shadow:0 0 0 2px #a6dcff, 0 0 14px rgba(140,210,255,.55); }
+.hand .c.selected { cursor:pointer; transform:translateY(calc(-13px * var(--ui)));
+           border-color:#ffd36b; box-shadow:0 0 0 3px var(--accent), 0 0 16px rgba(255,206,110,.72); }
+.hand .c.selected::after { content:"✓"; position:absolute; top:calc(-6px * var(--ui)); right:calc(-6px * var(--ui)); z-index:5;
+           width:calc(20px * var(--ui)); height:calc(20px * var(--ui)); min-width:14px; min-height:14px;
+           display:flex; align-items:center; justify-content:center; border-radius:50%;
+           background:#ffd36b; color:#2a1c08; font-size:clamp(11px, calc(12px * var(--ui)), 17px); font-weight:800;
+           line-height:1; box-shadow:0 0 0 1px #6b4d18, 0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
+.hand .c.blocked { filter:grayscale(.55) brightness(.68); opacity:.9; cursor:not-allowed; }
+.hand .c:focus-visible { outline:3px solid #fff3d0; outline-offset:3px; }
 
 /* ── 选将 / 身份揭晓 / 选牌面板：全视口覆盖层 ── */
 .chooser { position:absolute; inset:0; z-index:20; background:rgba(10,8,6,.9);
@@ -554,12 +559,41 @@ aside.log .logbtn.pace[data-pace="fast"] { color:var(--accent); border-color:var
 .skillbtn.r4skill.invoke:hover:enabled { background:rgba(36,92,55,.96); box-shadow:0 0 0 1px #7fd08f, 0 0 12px rgba(127,208,143,.35); }
 .skillbtn.r4skill.is-disabled, .skillbtn.r4skill:disabled { opacity:.48; cursor:not-allowed; filter:grayscale(.35); }
 .skilldock .skillbtn.r4skill::after { content:""; }
+/* phase43：转化技能钮按下态（模式进行中）——与未按下的蓝色 viewAs 钮区分；再点/Esc/取消退出 */
+.skillbtn.r4skill.viewAs.pressed { color:#2a1c08; background:linear-gradient(180deg, #ffe7a8, #ffd36b); border-color:#ffd36b; font-weight:800;
+           box-shadow:0 0 0 1px rgba(255,211,107,.6), 0 0 14px rgba(255,206,110,.65), inset 0 -2px 0 rgba(120,82,24,.35); }
+.skillbtn.r4skill.viewAs.pressed:hover:enabled { background:linear-gradient(180deg, #fff0c4, #ffe08a); box-shadow:0 0 0 1px #ffe7b0, 0 0 16px rgba(255,206,110,.75); }
+.skillbtn:focus-visible { outline:3px solid #fff3d0; outline-offset:2px; }
 
 /* ── R4：玩家自己装备区的丈八蛇矛可点击（待选牌） ── */
-.infobar .slot.weapon-action { cursor:pointer; border-radius:4px; outline:1px solid rgba(200,164,92,.55); outline-offset:1px; }
-.infobar .slot.weapon-action:hover { outline-color:var(--accent); box-shadow:0 0 10px rgba(200,164,92,.45); }
-.infobar .slot.weapon-armed { outline:2px solid #ffd36b; box-shadow:0 0 12px rgba(255,200,90,.85), inset 0 0 8px rgba(255,200,90,.35); background:rgba(120,82,24,.35); }
-.infobar .slot.weapon-armed img { filter:brightness(1.22) saturate(1.15); }
+/* phase43：底栏自己装备槽的原位状态（装备区真实牌不再克隆进手牌行）。
+   equip-eligible=合法未选（冷色描边+可点手型，与手牌 eligible 同色）；equip-selected=已选（金框+✓，仍可点取消）；
+   equip-blocked=当前询问涉及但暂不可点（如选满上限，压暗）；未参与的槽不加类、不改样。
+   weapon-action=丈八蛇矛可点入口（保留 R4 习惯，冷色）；weapon-armed=丈八模式进行中的按下态（金框）。 */
+.infobar .slot { position:relative; border-radius:4px; }
+.infobar .slot.equip-eligible, .infobar .slot.weapon-action { cursor:pointer; outline:2px solid #6fc3ff; outline-offset:2px;
+           box-shadow:0 0 10px rgba(111,195,255,.45); background:rgba(22,60,90,.32); }
+.infobar .slot.equip-eligible:hover, .infobar .slot.weapon-action:hover { outline-color:#a6dcff; box-shadow:0 0 14px rgba(140,210,255,.65); }
+.infobar .slot.equip-selected, .infobar .slot.weapon-armed { outline:3px solid #ffd36b; outline-offset:2px;
+           box-shadow:0 0 14px rgba(255,206,110,.85), inset 0 0 8px rgba(255,206,110,.35); background:rgba(120,82,24,.38); }
+.infobar .slot.equip-selected img, .infobar .slot.weapon-armed img { filter:brightness(1.22) saturate(1.15); }
+.infobar .slot.equip-selected::after { content:"✓"; position:absolute; top:calc(-8px * var(--ui)); right:calc(-7px * var(--ui)); z-index:4;
+           width:calc(16px * var(--ui)); height:calc(16px * var(--ui)); min-width:12px; min-height:12px;
+           display:flex; align-items:center; justify-content:center; border-radius:50%;
+           background:#ffd36b; color:#2a1c08; font-size:clamp(9px, calc(10px * var(--ui)), 14px); font-weight:800;
+           line-height:1; box-shadow:0 0 0 1px #6b4d18; pointer-events:none; }
+.infobar .slot.equip-blocked { opacity:.55; filter:grayscale(.6); }
+.infobar .slot:focus-visible { outline:3px solid #fff3d0; outline-offset:2px; }
+
+/* phase43：同源多意图分支（连环：使用【铁索连环】/重铸），放在手牌头标题右侧，不增加看板高度。
+   未选=中性深色候选；pressed=金色按下态（与实体牌的「合法冷色 / 已选金色」各自可辨）。 */
+.intentbtn { height:calc(20px * var(--ui)); padding:0 calc(9px * var(--ui)); border-radius:999px;
+           border:1px solid #6ea6e8; background:rgba(22,44,72,.9); color:#d9ecff;
+           font-size:clamp(10.5px, calc(11px * var(--ui)), 16px); line-height:1; cursor:pointer; white-space:nowrap; }
+.intentbtn:hover { background:rgba(34,68,110,.96); border-color:#9cc8ff; }
+.intentbtn.pressed { color:#2a1c08; background:linear-gradient(180deg, #ffe7a8, #ffd36b); border-color:#ffd36b; font-weight:800;
+           box-shadow:0 0 0 1px rgba(255,211,107,.55), 0 0 10px rgba(255,206,110,.55); }
+.intentbtn:focus-visible { outline:3px solid #fff3d0; outline-offset:2px; }
 
 /* ── R4：判定牌横置 90° 平铺（横长竖短，牌面纹理随 img 旋转；不叠盖） ── */
 .tile .judge { flex-direction:row; flex-wrap:nowrap; align-items:center; gap:calc(3px * var(--ui)); }
