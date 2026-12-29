@@ -1,0 +1,1185 @@
+import { EquipSlot } from '../engine';
+import { equipmentTooltip, generalTooltip, judgmentTooltip } from './info';
+import type { TooltipModel } from './info';
+import type { LogEntry } from './log';
+import { InfoTooltip } from './tooltip';
+import { judgeTapAttrs } from './r4-interactions';
+import type { SkillButtonView } from './r4-interactions';
+import { cardFaceMark, cardLabel, roleLabel } from './names';
+import { PointerLatch } from './pointer-latch';
+import type { Pace } from './pace';
+import { describeUse } from './request';
+import { fitScale } from './stage';
+import type { Card, Player } from '../engine';
+
+/**
+ * 牌桌的渲染层。
+ *
+ * **骨架只建一次，之后原地改**（`design.md` D5）：全量重建会把正在进行的**选择状态**
+ * 冲掉——人选了一半的目标，来一条无关通知就全没了；也会让「确定」每次重算。
+ * 所以 `sync()` 走的是「改已有节点的属性/类名」，不是 `innerHTML = ...`。
+ *
+ * 尺寸与布局来自 `src/web/style.css`（来源见那里的注释头）。
+ */
+
+/** 一个座位的显示状态——由询问层算好，渲染层不自己判断规则 */
+export interface SeatView {
+  readonly player: Player;
+  readonly selectable: boolean;
+  readonly targeted: boolean;
+  /** 刚被别人打中（一张牌已经用到他身上）——短暂高亮 */
+  readonly aimed?: boolean;
+  /** 悬停提示（距离 / 攻击范围之类）。空串即不提示 */
+  readonly title?: string;
+  /** 中文序号（自己下家为「一」）。只有对手座位有 */
+  readonly ordinal?: string;
+  readonly frame?: 'playing' | 'responding' | 'sos';
+}
+
+/** 中央出牌展示区的一张牌：谁出的、出的什么、打给谁 */
+export interface PlayedView {
+  /** UI 侧自增序号。**不进引擎**——只用来判断「画面要不要重建」 */
+  readonly seq: number;
+  readonly kind: 'use' | 'respond';
+  readonly from: Player;
+  readonly card: Card;
+  readonly targets: readonly Player[];
+  /** 虚拟牌（转化锦囊等）的实体子牌：无专属卡图时用子牌牌面作背景 */
+  readonly subcards?: readonly Card[];
+}
+
+/** 一次短暂的效果展示（伤害/失血数字 / 回复飘字 / 判定结论） */
+export interface EffectView {
+  readonly kind: 'damage' | 'judge' | 'heal';
+  /** 伤害飘字挂在哪个座位；判定画在中央，不用它 */
+  readonly seat: number;
+  readonly text: string;
+  readonly judge?: { readonly card: Card | undefined };
+}
+
+/** 底部提示条：等谁、等什么 */
+/** 座位求助框（SOS）只在真正处于濒死流程（engine dying 标志且体力 <= 0）时显示；不屈存活 hp<=0 但 dying=false 不亮 SOS */
+export function seatFrameFor(player: Pick<Player, 'alive' | 'dying' | 'hp'>): 'sos' | undefined {
+  return player.alive && player.dying === true && player.hp <= 0 ? 'sos' : undefined;
+}
+
+export interface BannerView {
+  readonly text: string;
+  readonly tone: 'act' | 'wait' | 'danger';
+  /** 需要倒计时（轮到人类）时给总时长，否则不画进度条 */
+  readonly countdownMs?: number;
+}
+
+/** 出牌阶段的一个主动技能按钮（非牌主动技能，与原手牌并列在技能条里） */
+export interface SkillView {
+  readonly skill: string;
+  readonly label: string;
+  readonly enabled: boolean;
+}
+
+/** 一张手牌的显示状态 */
+export interface HandView {
+  readonly card: Card;
+  readonly selectable: boolean;
+  readonly selected: boolean;
+  /**
+   * 这张牌**不在**人类手里——转化候选（丈八蛇矛合成的【杀】）或弃牌询问里的装备区牌。
+   * 它们也要有节点，否则人类永远点不到；只是不计入「手牌 N」的张数。
+   */
+  readonly extra?: boolean;
+  /**
+   * 转化候选的子牌来源说明（如「【乱击】由 【杀】♠8 + 【闪】♠9 转化」）。
+   * 显示在节点 title 上，并作为可见角标的完整文本（V2-3 / W2 / UX-2）。
+   */
+  readonly sourceLabel?: string;
+  /**
+   * 可见简写角标（UX-2）：如「武圣·♥K」「乱击·♠8杀+♠9闪」「由 ♦J闪 转化」。
+   * 渲染为牌面节点内的 `.src-badge` 子节点，不依赖悬停/触屏也能区分多个同形虚拟候选。
+   */
+  readonly sourceBadge?: string;
+  /** 虚拟候选的卡图背景用哪张实体牌（缺省用 card.objectName） */
+  readonly faceObject?: string;
+}
+
+/**
+ * 手牌区标题文案（纯函数，便于单测）：只数真实手牌；另按来源分别计数
+ * ——虚拟转化候选（`extra && card.id < 0`）写「另有转化候选 M」；
+ * 装备区真实牌（`extra && card.id >= 0`，如强袭选弃装备区武器）写「另有装备区牌 K」，两者可同时出现。
+ */
+export function handHeaderText(hand: readonly HandView[]): string {
+  const realCount = hand.filter((entry) => !entry.extra).length;
+  const virtualCount = hand.filter((entry) => entry.extra && entry.card.id < 0).length;
+  const equipCount = hand.filter((entry) => entry.extra && entry.card.id >= 0).length;
+  const notes: string[] = [];
+  if (virtualCount > 0) notes.push(`另有转化候选 ${virtualCount}`);
+  if (equipCount > 0) notes.push(`另有装备区牌 ${equipCount}`);
+  return notes.length > 0 ? `手牌 ${realCount}（${notes.join('；')}）` : `手牌 ${realCount}`;
+}
+
+/** 一帧要显示的全部东西。渲染层只读它，不读 `Room` 的规则 */
+export interface TableView {
+  readonly hand: readonly HandView[];
+  readonly seats: readonly SeatView[];
+  readonly confirmEnabled: boolean;
+  readonly cancelEnabled: boolean;
+  readonly played: readonly PlayedView[];
+  /** 中央上方的一句动作摘要 */
+  readonly subtitle?: string;
+  readonly banner?: BannerView;
+  /** 当前回合的座位号 */
+  readonly turnSeat?: number;
+  /** 方向指示：座位号 → 座位号（自己也在里面） */
+  readonly arrows: readonly { readonly from: number; readonly to: number }[];
+  readonly effect?: EffectView;
+  /** 旧版手牌头主动技能按钮；R4 起改用 skillButtons 渲染到手牌左侧 */
+  readonly skills?: readonly SkillView[];
+  /** R4：玩家武将技能按钮（含主动/转化/引擎询问/置灰原因） */
+  readonly skillButtons?: readonly SkillButtonView[];
+  /** R4：丈八蛇矛待选牌 UI 状态 */
+  readonly weaponMode?: boolean;
+  readonly weaponCanArm?: boolean;
+}
+
+export interface TableCallbacks {
+  onCard(card: Card): void;
+  /** 右键点在已选中的手牌上（是否真的确认由 main 的纯函数守卫判定） */
+  onCardConfirm(card: Card): void;
+  /** R4：点击自己装备区的武器（丈八蛇矛操作起点） */
+  onEquipClick(card: Card): void;
+  onTile(player: Player): void;
+  onConfirm(): void;
+  onCancel(): void;
+  /** 复制当前全部日志到剪贴板（纯前端，由 main.ts 实现） */
+  onCopyLog(): void;
+  /** 导出日志 txt（纯前端 Blob 下载，由 main.ts 实现） */
+  onExportLog(): void;
+  /** 点了出牌阶段的主动技能按钮 */
+  onSkill(skill: string): void;
+  /** 点了日志栏标题行的节奏切换按钮（慢 ↔ 快） */
+  onPace(): void;
+  /** 点了终局揭晓层的「重新开始」按钮（phase41）：由 main 重建整局 */
+  onRestart(): void;
+}
+
+/** 选择面板的一项：`info` 给出时该整张选项卡带悬停/聚焦武将信息（phase41 选将） */
+export interface ChooserOption {
+  readonly label: string;
+  readonly sub?: string;
+  readonly image?: string;
+  readonly info?: TooltipModel;
+}
+
+const CARD_FACE = (objectName: string) => `/assets/image/card/${objectName}.png`;
+const FULL_ART = (objectName: string) => `/assets/image/full/${objectName}.png`;
+const GENERAL_CARD = (objectName: string) => `/assets/image/general/${objectName}.jpg`;
+/** 出牌区的大牌图；不全（见 `scripts/sync-assets.mjs` 的映射），缺图由调用方回退 */
+const bigCardSrc = (objectName: string) => `/assets/image/big-card/${objectName}.png`;
+const PHASE_ICON = (phase: string) => `/assets/image/phase/${phase}.png`;
+const ROLE_ICON = (role: string) => `/assets/image/role/${role}.png`;
+
+/** 阶段 → 阶段条图标名（与 `public/assets/image/phase/` 的文件名对应） */
+const PHASE_FILE: Readonly<Record<string, string>> = {
+  roundStart: 'round_start',
+  start: 'start',
+  judge: 'judge',
+  draw: 'draw',
+  play: 'play',
+  discard: 'discard',
+  finish: 'finish',
+};
+
+export class Table {
+  private readonly tiles = new Map<number, HTMLElement>();
+  private tooltip: InfoTooltip | null = null;
+  /** data-info 键 → 当前帧的悬停信息模型 */
+  private readonly infoModels = new Map<string, TooltipModel>();
+  private hand!: HTMLElement;
+  private handHeader!: HTMLElement;
+  private infobar!: HTMLElement;
+  private selfCard!: HTMLElement;
+  private skillDock!: HTMLElement;
+  private phaseIcon!: HTMLImageElement;
+  private played!: HTMLElement;
+  private subtitle!: HTMLElement;
+  private judgeBox!: HTMLElement;
+  private banner!: HTMLElement;
+  private bannerText!: HTMLElement;
+  private bannerBar!: HTMLElement;
+  private arrowLayer!: SVGSVGElement;
+  /** 上次渲染用的出牌序号：变了才重建牌节点（无关通知不该让动画重播） */
+  private playedSeq = -1;
+  /** 上一次的提示条文案：只有换了一条询问才重播倒计时 */
+  private bannerKey = '';
+  /** 人类坐哪个座位——自己的锚点是看板而不是座位方块 */
+  private humanSeat = -1;
+  /** 中央区：网格里牌堆与「当前动作区」并排；判定展示与出牌展示互斥 */
+  private center!: HTMLElement;
+  private confirmButton!: HTMLButtonElement;
+  private cancelButton!: HTMLButtonElement;
+  private logBox!: HTMLElement;
+  private selfbar!: HTMLElement;
+  private chooser!: HTMLElement;
+  private chooserTitle!: HTMLElement;
+  private chooserRow!: HTMLElement;
+  private paceButton!: HTMLButtonElement;
+  private chooserBody!: HTMLElement;
+  private restartRow!: HTMLElement;
+  private restartButton!: HTMLButtonElement;
+  /**
+   * 重开后的指针短闩（单调时钟 performance.now() 滑动静默期）：只吞真实指针产生的候选点击
+   * （click.detail > 0），每吞一次续期；键盘 Enter/Space 的原生 click（detail === 0）立即放行。
+   * 新局 mount 时清除归零，已接受的选中也会清除。
+   */
+  private readonly pointerLatch = new PointerLatch();
+  /** 舞台上的委托监听只挂一次（重开新局复用同一 Table 与 #stage，不能叠加监听器） */
+  private infoBound = false;
+  private onPick: ((index: number) => void) | null = null;
+  /** 已出现过的出牌序号：重绘时只有新序号才播放入场动画（phase38） */
+  private knownSeqs = new Set<number>();
+
+  constructor(
+    private readonly stage: HTMLElement,
+    private readonly callbacks: TableCallbacks,
+  ) {}
+
+  /**
+   * 按座位建骨架。首局调用建表；phase41 重开新局时在同一 `#stage` 上整套重建：
+   * 清掉旧局的座位映射、出牌序号、提示条键、选择面板回调与终局揭晓态，
+   * 悬停信息卡只建一次（`#uiTooltip` 不重复追加），委托监听也只挂一次。
+   */
+  mount(players: readonly Player[], human: Player): void {
+    const stage = this.stage;
+    this.tooltip?.hide();
+    this.infoModels.clear();
+    this.tiles.clear();
+    this.onPick = null;
+    this.playedSeq = -1;
+    this.bannerKey = '';
+    this.knownSeqs = new Set();
+    stage.classList.remove('revealing');
+    stage.textContent = '';
+    this.humanSeat = human.seat;
+
+    // 牌桌舞台 #stage 是独立于日志栏的游戏本体区域：表盘/箭头/选择遮罩/悬停卡都只在这里
+    const table = el('div', 'table');
+    const rowTop = el('div', 'row-top');
+    const band = el('div', 'band');
+    const sideLeft = el('div', 'side');
+    const sideRight = el('div', 'side');
+    const center = el('div', 'center');
+    this.center = center;
+
+    const piles = el('div', 'piles');
+    piles.append(pile('牌堆', 'back'), pile('弃牌', 'back'));
+    this.subtitle = el('div', 'subtitle');
+    this.judgeBox = el('div', 'judgebox');
+    this.played = el('div', 'playzone');
+    center.append(this.subtitle, piles, this.judgeBox, this.played);
+    band.append(sideLeft, center, sideRight);
+    // 等待/响应提示条：放在牌桌与看板之间，靠近玩家视线落点
+    this.banner = el('div', 'banner');
+    this.bannerText = el('div', 'text');
+    this.bannerBar = el('div', 'bar');
+    this.banner.append(this.bannerText, this.bannerBar);
+    table.append(rowTop, band, this.banner);
+
+    this.infobar = el('div', 'infobar');
+    const selfbar = el('div', 'selfbar');
+    this.selfbar = selfbar;
+    this.selfCard = el('div', 'gcard');
+    // 人类自己的看板也能作为目标（1v1【借刀杀人】的第二个合法目标就是使用者自己）：
+    // 与对手座位走同一个回调，是否真的可点由 view.seats 里的 selectable/targeted 决定。
+    this.selfCard.addEventListener('click', () => this.callbacks.onTile(human));
+    this.skillDock = el('div', 'skilldock');
+    this.skillDock.id = 'skillDock';
+    this.skillDock.setAttribute('aria-label', '武将技能');
+    const handcol = el('div', 'handcol');
+    this.handHeader = el('div', 'handhdr');
+    this.hand = el('div', 'hand');
+    handcol.append(this.handHeader, this.hand);
+    const platter = this.buildPlatter();
+    this.phaseIcon = document.createElement('img');
+    this.phaseIcon.className = 'phase';
+    selfbar.append(this.selfCard, this.skillDock, handcol, platter, this.phaseIcon);
+    table.append(this.infobar, selfbar);
+
+    stage.append(table);
+    this.mountLogPanel();
+
+    // 方向指示层：与画布共用逻辑坐标（`viewBox` = 设计尺寸），所以随 stage 的
+    // `transform:scale` 一起缩放，resize 不需要重算
+    const NS = 'http://www.w3.org/2000/svg';
+    this.arrowLayer = document.createElementNS(NS, 'svg');
+    this.arrowLayer.setAttribute('class', 'arrow-layer');
+    this.arrowLayer.setAttribute('viewBox', '0 0 1280 785');
+    const defs = document.createElementNS(NS, 'defs');
+    const marker = document.createElementNS(NS, 'marker');
+    marker.setAttribute('id', 'arrow-head');
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '8');
+    marker.setAttribute('refY', '5');
+    marker.setAttribute('markerWidth', '7');
+    marker.setAttribute('markerHeight', '7');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const head = document.createElementNS(NS, 'path');
+    head.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z');
+    marker.append(head);
+    defs.append(marker);
+    this.arrowLayer.append(defs);
+    stage.append(this.arrowLayer);
+
+    // 选择面板：**从候选里挑一个**（目标的区域里选一张牌 / 二选一）。
+    // 这类询问的候选**不在手牌里**，所以不能靠点手牌来答——没有它那条询问就没有落点。
+    this.chooser = el('div', 'chooser');
+    this.pointerLatch.clear();
+    this.chooserBody = el('div', 'chooser-body');
+    this.chooserTitle = el('div', 'title');
+    this.chooserRow = el('div', 'row');
+    // 终局揭晓层的「重新开始」是真按钮：独立于每帧重建的选项行，监听只绑一次；
+    // 仅 showReveal 时取消 hidden，进行中/选将时不显示。
+    this.restartRow = el('div', 'restart-row');
+    this.restartRow.hidden = true;
+    this.restartButton = button('restart-btn');
+    this.restartButton.id = 'btnRestart';
+    this.restartButton.textContent = '重新开始';
+    this.restartButton.title = '结束本局，开始一局全新的游戏';
+    this.restartButton.setAttribute('aria-label', '重新开始：开始一局全新的游戏');
+    this.restartButton.addEventListener('click', () => this.callbacks.onRestart());
+    this.restartRow.append(this.restartButton);
+    // 内层 body 用 margin-block:auto 做安全居中：内容装得下时居中，溢出时从顶部开始可滚（不会把标题/首排顶出可滚区）
+    this.chooserBody.append(this.chooserTitle, this.chooserRow, this.restartRow);
+    this.chooser.append(this.chooserBody);
+    stage.append(this.chooser);
+
+    // 座位分配：**自己**在下方看板；其余按「先上、再左、再右」分三列
+    const opponents = orderFrom(players, human);
+    const topCount = Math.min(3, opponents.length);
+    const rest = opponents.length - topCount;
+    const leftCount = Math.ceil(rest / 2);
+    const columns = [
+      [sideLeft, opponents.slice(0, leftCount)],
+      [rowTop, opponents.slice(leftCount, leftCount + topCount)],
+      [sideRight, opponents.slice(leftCount + topCount)],
+    ] as const;
+
+    for (const [container, group] of columns) {
+      for (const player of group) {
+        const tile = this.buildTile(player);
+        container.append(tile);
+      }
+    }
+    // 悬停信息统一委托：座位立绘/装备/判定/自己看板/自己的装备与判定都带 data-info。
+    // 信息卡挂在牌桌舞台内；stage.textContent='' 已清掉旧卡，这里每局重建同一个 #uiTooltip（始终只 1 个）。
+    this.tooltip = new InfoTooltip(this.stage);
+    if (!this.infoBound) {
+      this.infoBound = true;
+      const onMove = (event: Event): void => this.handleInfoMove(event as MouseEvent);
+      this.stage.addEventListener('pointermove', onMove);
+      this.stage.addEventListener('pointerover', onMove);
+      this.stage.addEventListener('pointerleave', () => this.tooltip?.hide());
+    }
+    // 选将候选的键盘路径：Tab 聚焦整张卡即显示同一浮层；Esc/失焦隐藏。
+    // 选项行每次 mount 都是新节点，监听随节点走，不会累积。
+    this.chooserRow.addEventListener('focusin', (event) => this.showInfoFor(event.target, true));
+    this.chooserRow.addEventListener('focusout', () => this.tooltip?.hide());
+    this.chooserRow.addEventListener('keydown', (event) => {
+      if ((event as KeyboardEvent).key === 'Escape') this.tooltip?.hide();
+    });
+  }
+
+  /**
+   * 日志栏是**独立的旁栏面板**（phase41）：挂在与 `#stage` 并列的 `#app` 根下，
+   * 不属于牌桌舞台、不被任何游戏遮罩或弹窗覆盖；每次重开整块重建（清空日志与滚动位置）。
+   */
+  private mountLogPanel(): void {
+    const host = this.stage.parentElement ?? document.body;
+    for (const old of [...host.querySelectorAll(':scope > aside.log')]) old.remove();
+    const log = el('aside', 'log');
+    log.id = 'logPanel';
+    log.setAttribute('aria-label', '对局日志');
+    const logHead = el('header', 'loghead');
+    const logTitle = document.createElement('h3');
+    logTitle.textContent = '日志';
+    this.paceButton = button('logbtn pace');
+    this.paceButton.id = 'btnPace';
+    this.paceButton.textContent = '节奏：慢';
+    this.paceButton.title = '点击切换牌桌节奏（慢/快）';
+    this.paceButton.dataset.pace = 'slow';
+    this.paceButton.addEventListener('click', () => this.callbacks.onPace());
+    const copyLog = button('logbtn');
+    copyLog.id = 'btnCopyLog';
+    copyLog.textContent = '复制';
+    copyLog.title = '复制全部日志到剪贴板';
+    copyLog.addEventListener('click', () => this.callbacks.onCopyLog());
+    const exportLog = button('logbtn');
+    exportLog.id = 'btnExportLog';
+    exportLog.textContent = '导出 txt';
+    exportLog.title = '把本局日志保存为文本文件';
+    exportLog.addEventListener('click', () => this.callbacks.onExportLog());
+    logHead.append(logTitle, this.paceButton, copyLog, exportLog);
+    this.logBox = el('div');
+    this.logBox.id = 'logBox';
+    log.append(logHead, this.logBox);
+    host.append(log);
+  }
+
+  /** 事件目标 → 最近的带 data-info 元素对应的模型 */
+  private infoOf(target: EventTarget | null): { el: HTMLElement; model: TooltipModel } | undefined {
+    const node = target instanceof Element ? target : null;
+    const infoEl = node?.closest('[data-info]') as HTMLElement | null;
+    const model = infoEl?.dataset.info ? this.infoModels.get(infoEl.dataset.info) : undefined;
+    return infoEl && model ? { el: infoEl, model } : undefined;
+  }
+
+  private handleInfoMove(event: MouseEvent): void {
+    if (!this.tooltip) return;
+    const hit = this.infoOf(event.target);
+    if (!hit) {
+      this.tooltip.hide();
+      return;
+    }
+    // 选将候选锚定在卡片旁（卡内移动位置稳定）；其余信息跟随鼠标（既有行为）
+    if (hit.el.dataset.anchor === 'card') {
+      this.tooltip.showAnchored(hit.model, hit.el.getBoundingClientRect());
+    } else {
+      this.tooltip.show(hit.model, event.clientX, event.clientY);
+    }
+  }
+
+  /** 键盘聚焦候选卡时显示与悬停相同的浮层，锚在卡片旁 */
+  private showInfoFor(target: EventTarget | null, anchored: boolean): void {
+    if (!this.tooltip) return;
+    const hit = this.infoOf(target);
+    if (!hit) {
+      this.tooltip.hide();
+      return;
+    }
+    if (anchored) this.tooltip.showAnchored(hit.model, hit.el.getBoundingClientRect());
+  }
+
+  /** 原地更新一帧。**不重建 DOM** */
+  sync(human: Player, view: TableView): void {
+    this.tooltip?.hide();
+    this.infoModels.clear();
+    this.syncTileStates(view);
+    this.syncHand(view);
+    this.syncSelf(human, view);
+    this.syncCenter(view);
+    this.syncBanner(view);
+    this.syncEffect(view);
+    this.drawArrows(view);
+  }
+
+  /** 追加一条结构化日志（`src/web/log.ts` 的 `LogEntry`）。样式按 `kind` 区分 */
+  log(entry: LogEntry): void {
+    const emphatic = entry.kind === 'turn' || entry.kind === 'system' || entry.kind === 'result';
+    const row = el('div', `logrow kind-${entry.kind}${emphatic ? ' turn' : ''}`);
+    row.dataset.kind = entry.kind;
+    row.textContent = entry.text;
+    this.logBox.append(row);
+    this.logBox.scrollTop = this.logBox.scrollHeight;
+  }
+
+  /**
+   * 打开选择面板。`options` 每一项是一个可选项（可带图），点中即调用 `onPick(下标)`。
+   *
+   * 用在**候选不在手牌里**的两类询问上：从目标的区域里选一张牌、二选一。
+   */
+  showChooser(
+    options: readonly ChooserOption[],
+    onPick: (index: number) => void,
+    title = '',
+  ): void {
+    this.buildChooser(options, onPick, title, false);
+  }
+
+  /** 选择面板 / 终局揭晓共用：普通选择项是真实 `<button>`（Tab/Enter/Space 可用），揭晓行只读 */
+  private buildChooser(
+    options: readonly ChooserOption[],
+    onPick: (index: number) => void,
+    title: string,
+    reveal: boolean,
+  ): void {
+    this.onPick = onPick;
+    this.chooserTitle.textContent = title;
+    this.chooserRow.textContent = '';
+    for (const key of [...this.infoModels.keys()]) {
+      if (key.startsWith('chooser:')) this.infoModels.delete(key);
+    }
+    options.forEach((option, index) => {
+      const node = reveal ? el('div', 'opt') : document.createElement('button');
+      node.className = 'opt';
+      if (!reveal) {
+        (node as HTMLButtonElement).type = 'button';
+        node.setAttribute('aria-label', option.sub ? `${option.label}，${option.sub}` : option.label);
+      }
+      if (option.image) {
+        const img = document.createElement('img');
+        img.src = option.image;
+        img.alt = '';
+        node.append(img);
+      }
+      const name = el('div', 'n');
+      name.textContent = option.label;
+      node.append(name);
+      if (option.sub) {
+        const sub = el('div', 'm');
+        sub.textContent = option.sub;
+        node.append(sub);
+      }
+      // 悬停/聚焦整张候选卡（图片、名称、边框）都命中同一个 data-info 模型
+      if (option.info) {
+        const key = `chooser:${index}`;
+        node.dataset.info = key;
+        node.dataset.anchor = 'card';
+        this.infoModels.set(key, option.info);
+      }
+      node.addEventListener('click', (event) => {
+        // 重开滑动静默期（phase41 r3）：单调时钟 performance.now()；被吞的真实指针点击（detail ≥ 1）
+        // 每次续期，连击不会击穿；键盘 Enter/Space/AT 的原生 click detail === 0 立即接受并清除闩。
+        if (!reveal && this.pointerLatch.shouldSwallow(event.detail, performance.now())) {
+          this.chooser.dataset.pointerLatchUntil = String(this.pointerLatch.until);
+          return;
+        }
+        if (!reveal) {
+          this.pointerLatch.clear();
+          delete this.chooser.dataset.pointerLatchUntil;
+        }
+        this.onPick?.(index);
+      });
+      this.chooserRow.append(node);
+    });
+    this.chooser.classList.toggle('reveal', reveal);
+    this.restartRow.hidden = !reveal;
+    this.chooser.classList.add('open');
+    if (reveal) this.tooltip?.hide();
+  }
+
+  /**
+   * 终局揭晓：同样的面板，但**不是给人选的**——身份局的信息集在胜负已定那一刻才打开（`design.md` D3）。
+   * 终局另有唯一可点的「重新开始」按钮（phase41），点击由 main 重建全新一局。
+   * 揭晓暗幕只压暗牌桌；日志栏由 CSS 抬到暗幕之上，终局后仍保持原亮度可读、按钮可点。
+   */
+  showReveal(title: string, rows: readonly ChooserOption[]): void {
+    this.buildChooser(rows, () => {}, title, true);
+    this.stage.classList.add('revealing');
+  }
+
+  /**
+   * 重开后的指针短闩（phase41 r3 滑动静默期）：重启瞬间同一坐标的物理第二击/多击会落到新局候选卡上。
+   * `ms` 为静默窗口（main 传 600ms）；每次被吞的指针候选点击都会在点击入口把截止续到 now+ms。
+   * 时钟用单调 `performance.now()`（不随系统校时/回拨跳变）；dataset 值同一时基供回归探针核对。
+   */
+  latchChooserPointer(ms: number): void {
+    this.pointerLatch.arm(performance.now(), ms);
+    this.chooser.dataset.pointerLatchUntil = String(this.pointerLatch.until);
+  }
+
+  hideChooser(): void {
+    this.onPick = null;
+    this.chooser.classList.remove('open');
+    this.chooser.classList.remove('reveal');
+    this.restartRow.hidden = true;
+    this.stage.classList.remove('revealing');
+    for (const key of [...this.infoModels.keys()]) {
+      if (key.startsWith('chooser:')) this.infoModels.delete(key);
+    }
+    this.tooltip?.hide();
+  }
+
+  /** 切到指定节拍档位：更新按钮文案/提示、`data-pace` 与舞台 `dataset.pace`（phase38） */
+  setPace(pace: Pace): void {
+    this.paceButton.textContent = pace === 'fast' ? '节奏：快' : '节奏：慢';
+    this.paceButton.title = '点击切换牌桌节奏（慢/快）';
+    this.paceButton.dataset.pace = pace;
+    this.stage.dataset.pace = pace;
+  }
+
+  // ── 内部 ──────────────────────────────────────────────────────────────────
+
+  private buildTile(player: Player): HTMLElement {
+    const tile = el('div', 'tile');
+    tile.dataset.seat = String(player.seat);
+    const art = el('div', 'art');
+    const kingdom = document.createElement('img');
+    kingdom.className = 'k';
+    const role = document.createElement('img');
+    role.className = 'role';
+    const hp = el('div', 'hp');
+    const judge = el('div', 'judge');
+    const equips = el('div', 'equips');
+    const handnum = el('div', 'handnum');
+    const handnumBack = document.createElement('img');
+    const handnumText = document.createElement('span');
+    handnum.append(handnumBack, handnumText);
+    const name = el('div', 'nm');
+    name.textContent = player.name;
+    const ord = el('div', 'ord');
+    const face = el('div', 'facebadge');
+    const chain = el('div', 'chainbadge');
+    const buqu = el('div', 'buqu');
+    const frame = el('div', 'frame');
+    // 序号压在立绘右下角：占一行会把座位的总高度顶高，8 人局装不下
+    art.append(kingdom, role, hp, judge, equips, handnum, ord, face, chain, buqu);
+    tile.append(art, name, frame);
+    tile.addEventListener('click', () => this.callbacks.onTile(player));
+    this.tiles.set(player.seat, tile);
+    return tile;
+  }
+
+  private buildPlatter(): HTMLElement {
+    const platter = el('div', 'platter');
+    this.confirmButton = button('pb confirm');
+    this.confirmButton.id = 'btnConfirm';
+    this.confirmButton.addEventListener('click', () => this.callbacks.onConfirm());
+    this.cancelButton = button('pb cancel');
+    this.cancelButton.id = 'btnCancel';
+    this.cancelButton.addEventListener('click', () => this.callbacks.onCancel());
+    platter.append(this.confirmButton, this.cancelButton);
+    return platter;
+  }
+
+  private syncTileStates(view: TableView): void {
+    for (const seat of view.seats) {
+      const tile = this.tiles.get(seat.player.seat);
+      if (!tile) continue;
+      const frames = ['playing', 'responding', 'sos'];
+      for (const frame of frames) tile.classList.remove(frame);
+      tile.classList.toggle('selectable', seat.selectable);
+      tile.classList.toggle('targeted', seat.targeted);
+      tile.classList.toggle('aimed', seat.aimed === true);
+      // 距离/攻击范围的原生 title 挪到名字上：立绘区已被自定义悬停信息卡接管，避免两套提示叠显。
+      tile.removeAttribute('title');
+      const nameNode = tile.querySelector<HTMLElement>('.nm');
+      if (nameNode) nameNode.title = seat.title ?? '';
+      const ord = tile.querySelector<HTMLElement>('.ord');
+      if (ord) ord.textContent = seat.ordinal ?? '';
+      tile.classList.toggle('dim', !seat.player.alive);
+      // 翻面（批次 7）：背面朝上的座位亮「背面」角标；下回合翻回正面并跳过该回合
+      const faceDown = seat.player.faceDown === true;
+      tile.classList.toggle('facedown', faceDown);
+      tile.dataset.face = faceDown ? 'down' : 'up';
+      const faceBadge = tile.querySelector<HTMLElement>('.facebadge');
+      if (faceBadge) faceBadge.textContent = faceDown ? '背面' : '';
+      // 铁索连环（批次 8）：横置状态公开显示
+      const chained = seat.player.chained === true;
+      tile.classList.toggle('chained', chained);
+      const chainBadge = tile.querySelector<HTMLElement>('.chainbadge');
+      if (chainBadge) chainBadge.textContent = chained ? '横置' : '';
+      // 不屈牌（批次 8）：亮在武将牌上，公开可见
+      const buquBadge = tile.querySelector<HTMLElement>('.buqu');
+      if (buquBadge) {
+        buquBadge.textContent = seat.player.buquCards.length
+          ? `不屈 ${seat.player.buquCards.map((card) => cardLabel(card)).join(' ')}`
+          : '';
+      }
+      tile.dataset.frame = seat.frame ?? '';
+      const art = tile.querySelector<HTMLElement>('.art');
+      const general = seat.player.generalId;
+      if (art) {
+        art.style.backgroundImage = general ? `url("${FULL_ART(general)}")` : '';
+        const generalInfo = generalTooltip(seat.player);
+        if (generalInfo) {
+          const key = `general:${seat.player.seat}`;
+          art.dataset.info = key;
+          this.infoModels.set(key, generalInfo);
+        }
+      }
+      const kingdom = tile.querySelector<HTMLImageElement>('.k');
+      if (kingdom) {
+        kingdom.src = seat.player.kingdom ? `/assets/image/kingdom/${seat.player.kingdom}.png` : '';
+        kingdom.style.display = seat.player.kingdom ? '' : 'none';
+      }
+      // 身份局的信息集：**主公是公开的**，其余身份只有本人知道。
+      // 所以这里只画「主公 / 未知」两种——具体是谁的身份牌一律不显示，
+      // 终局才由 `showReveal` 一次打开。
+      const role = tile.querySelector<HTMLImageElement>('.role');
+      if (role) {
+        const lord = seat.player.isLord;
+        role.src = ROLE_ICON(lord ? 'lord' : 'unknown');
+        role.alt = lord ? '主公' : '身份未知';
+      }
+      const hp = tile.querySelector<HTMLElement>('.hp');
+      if (hp) renderPips(hp, seat.player.hp, seat.player.maxHp);
+      const handnum = tile.querySelector<HTMLElement>('.handnum span');
+      if (handnum) handnum.textContent = String(seat.player.hand.length);
+      // 手牌数的角标底图是**势力色**的；没势力（`phase19` 的局无武将）就不画底色
+      const handnumBack = tile.querySelector<HTMLImageElement>('.handnum img');
+      if (handnumBack) {
+        handnumBack.src = seat.player.kingdom
+          ? `/assets/image/handcard/${seat.player.kingdom}.png`
+          : '';
+        handnumBack.style.display = seat.player.kingdom ? '' : 'none';
+      }
+      const equips = tile.querySelector<HTMLElement>('.equips');
+      if (equips) renderEquips(equips, seat.player, this.infoModels);
+      const judgeZone = tile.querySelector<HTMLElement>('.judge');
+      if (judgeZone) renderJudges(judgeZone, seat.player, this.infoModels);
+    }
+  }
+
+  private syncHand(view: TableView): void {
+    this.handHeader.textContent = '';
+    const label = document.createElement('span');
+    label.className = 't';
+    // 手牌数只数真实手牌；虚拟转化候选与装备区真实牌分开计数（UX-2），不虚增「手牌 N」
+    label.textContent = handHeaderText(view.hand);
+    this.handHeader.append(label);
+
+    // 按牌 id 复用已有节点：只增删差集，已存在的原地改类名（选择状态因此不会被冲掉）
+    const wanted = new Map(view.hand.map((entry) => [entry.card.id, entry]));
+    const existing = new Map<number, HTMLElement>();
+    for (const node of [...this.hand.children]) {
+      const id = Number((node as HTMLElement).dataset.card);
+      if (wanted.has(id)) existing.set(id, node as HTMLElement);
+      else node.remove();
+    }
+    for (const entry of view.hand) {
+      let node = existing.get(entry.card.id);
+      if (!node) {
+        node = el('div', 'c');
+        node.dataset.card = String(entry.card.id);
+        node.style.backgroundImage = `url("${CARD_FACE(entry.faceObject ?? entry.card.objectName)}")`;
+        node.title = entry.sourceLabel ? `${cardLabel(entry.card)} · ${entry.sourceLabel}` : cardLabel(entry.card);
+        // phase41：实体手牌直接叠印真实花色符号 + 中文花色名 + 标准点数（卡图是通用牌型图，没有实体牌面角标）。
+        // 虚拟转化候选不生成牌面标识（见 names.cardFaceMark），保留既有来源角标，不把聚合点数当牌面。
+        const mark = cardFaceMark(entry.card);
+        if (mark) {
+          node.classList.add('has-suit-mark');
+          const markNode = el('span', `suit-mark tone-${mark.tone}`);
+          markNode.dataset.suit = mark.suit;
+          markNode.dataset.rank = mark.rank;
+          markNode.dataset.tone = mark.tone;
+          markNode.setAttribute('aria-hidden', 'true');
+          const sym = el('span', 'sm-sym');
+          sym.textContent = mark.symbol;
+          const suitName = el('span', 'sm-name');
+          suitName.textContent = mark.suitName;
+          const rank = el('span', 'sm-rank');
+          rank.textContent = mark.rank;
+          markNode.append(sym, suitName, rank);
+          node.append(markNode);
+          node.setAttribute('aria-label', `${cardLabel(entry.card)} ${mark.suitName}${mark.rank}`);
+        }
+        node.addEventListener('click', () => this.callbacks.onCard(entry.card));
+        node.addEventListener('contextmenu', (event) => {
+          event.preventDefault();
+          this.callbacks.onCardConfirm(entry.card);
+        });
+        // UX-2：可见简写角标子节点（不只原生 title）。一旦挂上，后续 sync 只改文本不重建节点
+        if (entry.sourceLabel || entry.sourceBadge) {
+          const badge = el('span', 'src-badge');
+          badge.textContent = entry.sourceBadge ?? entry.sourceLabel ?? '';
+          node.append(badge);
+        }
+        this.hand.append(node);
+      }
+      node.classList.toggle('selectable', entry.selectable);
+      node.classList.toggle('selected', entry.selected);
+      node.classList.toggle('blocked', !entry.selectable && !entry.selected);
+      if (entry.sourceLabel || entry.sourceBadge) {
+        const fullLabel = entry.sourceLabel ?? entry.sourceBadge ?? '';
+        node.dataset.sourceLabel = fullLabel;
+        node.title = `${cardLabel(entry.card)} · ${fullLabel}`;
+        const badge = node.querySelector<HTMLElement>('.src-badge');
+        if (badge) badge.textContent = entry.sourceBadge ?? fullLabel;
+      }
+    }
+  }
+
+  private syncSkillDock(view: TableView): void {
+    this.skillDock.textContent = '';
+    for (const sk of view.skillButtons ?? []) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `skillbtn r4skill ${sk.action}${sk.enabled ? '' : ' is-disabled'}`;
+      btn.dataset.skill = sk.skill;
+      btn.dataset.skillAction = sk.action;
+      btn.textContent = sk.label;
+      btn.title = sk.enabled ? `发动【${sk.label}】：${sk.reason}` : `【${sk.label}】${sk.reason}`;
+      btn.setAttribute('aria-label', `${sk.label}：${sk.description}。${sk.reason}`);
+      btn.setAttribute('aria-disabled', sk.enabled ? 'false' : 'true');
+      btn.tabIndex = sk.enabled ? 0 : -1;
+      const key = `skill:${sk.skill}`;
+      btn.dataset.info = key;
+      this.infoModels.set(key, {
+        kind: '武将技能',
+        title: sk.label,
+        subtitle: sk.enabled ? '可点击 / 按 Q 触发' : '当前不可用',
+        sections: [
+          ...(sk.description ? [{ heading: '技能描述', text: sk.description }] : []),
+          { heading: sk.enabled ? '操作' : '不可用原因', text: sk.reason },
+        ],
+      });
+      btn.addEventListener('click', () => {
+        if (!sk.enabled) return;
+        this.callbacks.onSkill(sk.skill);
+      });
+      this.skillDock.append(btn);
+    }
+  }
+
+  private syncSelf(human: Player, view: TableView): void {
+    // 人类自己的回合：看板亮起来（对手的回合另有座位上的 `playing` 框）
+    this.selfbar.classList.toggle('acting', view.turnSeat === human.seat);
+    this.selfCard.style.backgroundImage = human.generalId ? `url("${GENERAL_CARD(human.generalId)}")` : '';
+    const selfGeneralInfo = generalTooltip(human);
+    if (selfGeneralInfo) {
+      const key = `general:${human.seat}`;
+      this.selfCard.dataset.info = key;
+      this.infoModels.set(key, selfGeneralInfo);
+    } else {
+      delete this.selfCard.dataset.info;
+    }
+    // 人类坐哪一号位在界面上本来看不出来（他在看板里，不在座次里）——标出来便于核对与排查
+    this.selfbar.dataset.seat = String(human.seat);
+    // 自己的身份已在下方 infobar 明文显示；父容器不再挂原生 title，避免与悬停信息卡叠显。
+    this.selfbar.removeAttribute('title');
+    // 自己能否被选为目标（1v1 借刀杀人的第二目标）：样式与对手座位一致
+    const selfSeat = view.seats.find((seat) => seat.player.seat === human.seat);
+    this.selfbar.classList.toggle('selectable', selfSeat?.selectable === true);
+    this.selfbar.classList.toggle('targeted', selfSeat?.targeted === true);
+
+    this.infobar.textContent = '';
+    this.infobar.append(tag(`你的身份：${roleLabel(human.role)}`));
+    const hpNode = el('div', 'hp');
+    renderPips(hpNode, human.hp, human.maxHp);
+    const hpLine = el('div', 'line');
+    hpLine.append(tag('体力'), hpNode);
+    const info = el('div', 'info');
+    info.append(hpLine);
+    const equipLine = el('div', 'line');
+    equipLine.append(tag('装备'));
+    for (const slot of Object.values(EquipSlot)) {
+      const slotNode = el('div', 'slot');
+      const card = human.equips.get(slot);
+      if (card) {
+        const img = document.createElement('img');
+        img.src = `/assets/image/equip/${card.objectName}.png`;
+        const key = `equip:${human.seat}:${slot}`;
+        slotNode.dataset.info = key;
+        this.infoModels.set(key, equipmentTooltip(card.objectName));
+        if (card.objectName === 'Spear') {
+          slotNode.dataset.weapon = 'Spear';
+          const actionable = view.weaponMode === true || view.weaponCanArm === true;
+          slotNode.classList.toggle('weapon-action', actionable);
+          slotNode.classList.toggle('weapon-armed', view.weaponMode === true);
+          if (actionable) {
+            slotNode.setAttribute('role', 'button');
+            slotNode.tabIndex = 0;
+            slotNode.addEventListener('click', (event) => {
+              event.stopPropagation();
+              this.callbacks.onEquipClick(card);
+            });
+          }
+        }
+        slotNode.append(img);
+      } else {
+        slotNode.append(el('div', 'empty'));
+      }
+      equipLine.append(slotNode);
+    }
+    info.append(equipLine);
+    const judgeLine = el('div', 'line');
+    judgeLine.append(tag('判定'));
+    for (const card of human.judgeZone) {
+      // 虚拟延时锦囊（兵粮寸断等）没有专属延时小图，改用普通卡图（同样只显示原样素材）
+      const img = document.createElement('img');
+      // 虚拟延时锦囊没有专属延时小图：用其子牌（实体牌）的普通卡图作图标
+      const sub = card.id < 0 && card.subcards?.length ? human.room.getCard(card.subcards[0]!) : undefined;
+      img.src = sub ? CARD_FACE(sub.objectName) : `/assets/image/delay/${card.objectName}.png`;
+      img.alt = cardLabel(card);
+      const key = `judge:${human.seat}:${card.id}`;
+      img.dataset.info = key;
+      this.infoModels.set(key, judgmentTooltip(card.objectName));
+      judgeLine.append(tappedJudgeNode(img));
+    }
+    info.append(judgeLine);
+    this.infobar.append(info);
+    // 人类自己的武将牌朝向（翻面，批次 7）
+    if (human.faceDown) this.infobar.append(tag('武将牌：背面（下次回合翻回正面并跳过该回合）'));
+    // 横置/不屈（批次 8）公开状态
+    if (human.chained) this.infobar.append(tag('武将牌：横置（铁索连环）'));
+    if (human.buquCards.length) {
+      this.infobar.append(tag(`不屈牌（武将牌上）：${human.buquCards.map((card) => cardLabel(card)).join('、')}`));
+    }
+
+    this.syncSkillDock(view);
+    this.confirmButton.disabled = !view.confirmEnabled;
+    this.cancelButton.disabled = !view.cancelEnabled;
+    // forced 选牌等不可取消的询问：取消钮置灰（CSS 用 disabled 图），悬停说明原因
+    this.cancelButton.title = view.cancelEnabled ? '' : '当前询问不可取消（强制选择）';
+    const phaseFile = PHASE_FILE[human.phase] ?? '';
+    this.phaseIcon.src = phaseFile ? PHASE_ICON(phaseFile) : '';
+    this.phaseIcon.style.display = phaseFile ? '' : 'none';
+  }
+
+  /**
+   * 中央出牌区。**按序号增量更新**：序号没变就不重建节点——否则任何一条无关通知
+   * （摸牌、阶段切换）都会让牌节点重建，动画重播、点击状态丢失。
+   */
+  private syncCenter(view: TableView): void {
+    this.subtitle.textContent = view.subtitle ?? '';
+
+    const seq = view.played.at(-1)?.seq ?? -1;
+    if (seq !== this.playedSeq) {
+      this.playedSeq = seq;
+      this.played.textContent = '';
+      for (const entry of view.played) {
+        const node = el('div', 'pc');
+        node.dataset.seq = String(entry.seq);
+        node.classList.add(entry.kind);
+        // 只有新出现的牌才播放入场动画；被响应的旧主牌重绘时不重播（phase38）
+        if (!this.knownSeqs.has(entry.seq)) {
+          node.classList.add('enter');
+          node.classList.add(entry.from.seat === this.humanSeat ? 'from-self' : 'from-other');
+        }
+        const face = document.createElement('img');
+        face.className = 'face';
+        // 大牌图不全（`Blade`/`Halberd` 没有）——缺图回退普通卡面，只回退一次
+        let fallback = false;
+        face.addEventListener('error', () => {
+          if (fallback) return;
+          fallback = true;
+          face.src = CARD_FACE(faceObject);
+        });
+        // 虚拟转化牌（兵粮寸断/铁索连环/火攻）没有自己的卡图：用第一张实体子牌的牌面
+        const faceObject = entry.card.id < 0 && entry.subcards?.length
+          ? entry.subcards[0]!.objectName
+          : entry.card.objectName;
+        face.src = bigCardSrc(faceObject);
+        const dir = el('div', 'dir');
+        const text = describeUse(entry.from, entry.targets);
+        dir.textContent = entry.kind === 'respond' ? `响应 · ${text}` : text;
+        node.append(face, dir);
+        this.played.append(node);
+      }
+      this.knownSeqs = new Set(view.played.map((entry) => entry.seq));
+    }
+
+    const judged = view.effect?.kind === 'judge' ? view.effect : undefined;
+    // 判定亮牌期间动作区只给判定框；出牌展示让位（`.center.judging .playzone { visibility:hidden }`）
+    this.center.classList.toggle('judging', !!judged);
+    this.judgeBox.textContent = '';
+    if (!judged) {
+      this.judgeBox.style.display = 'none';
+      return;
+    }
+    this.judgeBox.style.display = '';
+    if (judged.judge?.card) {
+      const face = document.createElement('img');
+      face.className = 'face';
+      face.src = CARD_FACE(judged.judge.card.objectName);
+      this.judgeBox.append(face);
+    }
+    const label = el('div', 'result');
+    label.textContent = judged.text;
+    this.judgeBox.append(label);
+  }
+
+  /** 底部提示条：等谁、等什么。文本不变就不重建（倒计时条因此不会重播） */
+  private syncBanner(view: TableView): void {
+    const banner = view.banner;
+    if (!banner) {
+      this.banner.className = 'banner';
+      this.bannerText.textContent = '';
+      this.bannerBar.style.display = 'none';
+      this.bannerKey = '';
+      return;
+    }
+    this.banner.className = `banner open ${banner.tone}`;
+    if (this.bannerText.textContent !== banner.text) {
+      this.bannerText.textContent = banner.text;
+    }
+    // 只在**换了一条询问**时重播：人类选牌时每一步都会 sync，重播会让倒计时看起来
+    // 永远满格，与 `HumanAgent` 的真实计时脱节
+    const key = banner.countdownMs ? `${banner.tone}|${banner.text}` : '';
+    if (banner.countdownMs && key !== this.bannerKey) {
+      this.bannerBar.style.display = '';
+      this.bannerBar.style.animation = 'none';
+      // 强制回流一次，让同一元素上的动画能重播
+      void this.bannerBar.offsetWidth;
+      this.bannerBar.style.animation = `countdown ${banner.countdownMs}ms linear forwards`;
+    } else if (!banner.countdownMs) {
+      this.bannerBar.style.display = 'none';
+    }
+    this.bannerKey = key;
+  }
+
+  /** 短暂效果：伤害/回复飘字 / 判定结论。挂在座位内部（祖先求交时会被跳过） */
+  private syncEffect(view: TableView): void {
+    for (const stale of [...this.stage.querySelectorAll('.float')]) stale.remove();
+    // 上一帧的受击闪红/抖动也要清掉（对手 `.art` 或人类 `.gcard`）
+    for (const hit of [...this.stage.querySelectorAll('.hit')]) hit.classList.remove('hit');
+    const effect = view.effect;
+    if (!effect) return;
+    if (effect.kind === 'heal') {
+      const host = this.anchorOf(effect.seat);
+      if (!host) return;
+      const node = el('div', 'float heal');
+      node.textContent = effect.text;
+      host.append(node);
+      return;
+    }
+    // 判定由 `syncCenter` 画判定框，这里只处理伤害
+    if (effect.kind !== 'damage') return;
+    const host = this.anchorOf(effect.seat);
+    if (!host) return;
+    host.classList.add('hit');
+    const node = el('div', 'float');
+    node.textContent = effect.text;
+    host.append(node);
+  }
+
+  /** 座位对应的锚点元素：自己看板上的武将卡，对手的座位立绘 */
+  private anchorOf(seat: number): HTMLElement | undefined {
+    if (seat === this.humanSeat) {
+      return this.selfCard;
+    }
+    return this.tiles.get(seat)?.querySelector<HTMLElement>('.art') ?? undefined;
+  }
+
+  /**
+   * 方向指示：从出牌者座位画一条弧到每个目标。
+   *
+   * 响应式舞台没有 transform：SVG viewBox 直接取舞台当前的屏幕像素尺寸，
+   * 箭头坐标就是相对舞台左上角的像素差；线宽、内缩按界面单位 `fitScale()` 缩放。
+   */
+  private drawArrows(view: TableView): void {
+    for (const node of [...this.arrowLayer.children]) {
+      if (node.tagName !== 'defs') node.remove();
+    }
+    if (!view.arrows.length || this.chooser.classList.contains('open')) return;
+
+    const stageRect = this.stage.getBoundingClientRect();
+    if (!stageRect.width) return;
+    this.arrowLayer.setAttribute('viewBox', `0 0 ${stageRect.width} ${stageRect.height}`);
+    const unit = fitScale();
+    const centerOf = (seat: number): { x: number; y: number } | undefined => {
+      const host = this.anchorOf(seat);
+      if (!host) return undefined;
+      const rect = host.getBoundingClientRect();
+      return {
+        x: (rect.left + rect.right) / 2 - stageRect.left,
+        y: (rect.top + rect.bottom) / 2 - stageRect.top,
+      };
+    };
+
+    const NS = 'http://www.w3.org/2000/svg';
+    for (const arrow of view.arrows) {
+      if (arrow.from === arrow.to) continue;
+      const from = centerOf(arrow.from);
+      const to = centerOf(arrow.to);
+      if (!from || !to) continue;
+      const sx = from.x;
+      const sy = from.y;
+      const tx = to.x;
+      const ty = to.y;
+      const dx = tx - sx;
+      const dy = ty - sy;
+      const len = Math.hypot(dx, dy) || 1;
+      // 两端各内缩一段，免得线头压在牌面上
+      const inset = Math.min(64 * unit, len / 3);
+      const x1 = sx + (dx / len) * inset;
+      const y1 = sy + (dy / len) * inset;
+      const x2 = tx - (dx / len) * inset;
+      const y2 = ty - (dy / len) * inset;
+      // 略弯的二次贝塞尔：控制点落在中垂线上
+      const mx = (x1 + x2) / 2 - (dy / len) * 40 * unit;
+      const my = (y1 + y2) / 2 + (dx / len) * 40 * unit;
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', `M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`);
+      path.setAttribute('class', 'arrow');
+      path.setAttribute('pathLength', '1');
+      path.setAttribute('marker-end', 'url(#arrow-head)');
+      this.arrowLayer.append(path);
+    }
+  }
+}
+
+// ── 小工具 ──────────────────────────────────────────────────────────────────
+
+function el(tagName: string, className = ''): HTMLElement {
+  const node = document.createElement(tagName);
+  if (className) node.className = className;
+  return node;
+}
+
+function button(className: string): HTMLButtonElement {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = className;
+  return node;
+}
+
+function tag(text: string): HTMLElement {
+  const node = el('span', 'tag');
+  node.textContent = text;
+  return node;
+}
+
+function pile(label: string, kind: string): HTMLElement {
+  const node = el('div', 'pile');
+  const back = el('div', kind);
+  const name = document.createElement('b');
+  name.textContent = label;
+  node.append(back, name);
+  return node;
+}
+
+/** 体力勾玉：已失去的用暗色（`hp/0.png`） */
+function renderPips(container: HTMLElement, hp: number, maxHp: number): void {
+  container.textContent = '';
+  for (let i = 0; i < Math.max(maxHp, 0); i += 1) {
+    const img = document.createElement('img');
+    img.src = `/assets/image/hp/${i < hp ? 1 : 0}.png`;
+    container.append(img);
+  }
+}
+
+function renderEquips(container: HTMLElement, player: Player, info: Map<string, TooltipModel>): void {
+  container.textContent = '';
+  for (const slot of Object.values(EquipSlot)) {
+    const card = player.equips.get(slot);
+    if (!card) continue;
+    const img = document.createElement('img');
+    img.src = `/assets/image/equip/${card.objectName}.png`;
+    img.alt = cardLabel(card);
+    const key = `equip:${player.seat}:${slot}`;
+    img.dataset.info = key;
+    info.set(key, equipmentTooltip(card.objectName));
+    container.append(img);
+  }
+}
+
+/** 对手判定区：实体延时锦囊用 delay 小图；虚拟延时锦囊（兵粮寸断等）用其子牌卡面，原样素材只显示不处理。 */
+function renderJudges(container: HTMLElement, player: Player, info: Map<string, TooltipModel>): void {
+  container.textContent = '';
+  for (const card of player.judgeZone) {
+    const img = document.createElement('img');
+    const sub = card.id < 0 && card.subcards?.length ? player.room.getCard(card.subcards[0]!) : undefined;
+    img.src = sub ? CARD_FACE(sub.objectName) : `/assets/image/delay/${card.objectName}.png`;
+    img.alt = cardLabel(card);
+    const key = `judge:${player.seat}:${card.id}`;
+    img.dataset.info = key;
+    info.set(key, judgmentTooltip(card.objectName));
+    container.append(tappedJudgeNode(img));
+  }
+}
+
+/** R4：判定牌 DOM 包装为横置90°的横向小卡（纯 class/属性来自 r4-interactions.judgeTapAttrs） */
+function tappedJudgeNode(img: HTMLImageElement): HTMLElement {
+  const attrs = judgeTapAttrs();
+  const wrap = document.createElement('span');
+  wrap.className = attrs.className;
+  wrap.dataset.orientation = attrs.orientation;
+  wrap.append(img);
+  return wrap;
+}
+
+/** 从人类的下一个座位起、按坐次数一圈——座位的顺序就是桌上的顺序 */
+function orderFrom(players: readonly Player[], human: Player): Player[] {
+  const sorted = [...players].sort((a, b) => a.seat - b.seat);
+  const index = sorted.findIndex((player) => player.seat === human.seat);
+  return [...sorted.slice(index + 1), ...sorted.slice(0, index)];
+}

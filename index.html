@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三国杀 · 身份局</title>
+</head>
+<body>
+<!--
+  应用根 #app 拆成两个并列区域（phase41）：
+  - #stage 牌桌舞台：只放游戏本体（表盘、箭头、选将/询问/终局面板、观星面板、悬停信息卡）；
+  - aside.log 独立日志栏：由 `src/web/table.ts` 挂在 #app 下，不属于牌桌遮罩/舞台，始终可读可操作。
+  牌桌骨架由 `src/web/table.ts` 建，之后原地增量更新——尺寸与布局见 `src/web/style.css` 的注释头。
+  自检入口：在 URL 后加 `?debug=overlap` 或 `?debug=interaction`。
+-->
+<div id="app" class="app">
+  <div id="stage" class="stage"></div>
+</div>
+<script type="module" src="/src/web/main.ts"></script>
+</body>
+</html>

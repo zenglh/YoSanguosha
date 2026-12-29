@@ -1,0 +1,547 @@
+[
+  {
+    "objectName": "caocao",
+    "name": "曹操",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "lordSkill": "hujia",
+    "skills": [
+      "jianxiong"
+    ]
+  },
+  {
+    "objectName": "simayi",
+    "name": "司马懿",
+    "kingdom": "wei",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "fankui",
+      "guicai"
+    ]
+  },
+  {
+    "objectName": "xiahoudun",
+    "name": "夏侯惇",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "ganglie"
+    ]
+  },
+  {
+    "objectName": "zhangliao",
+    "name": "张辽",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "tuxi"
+    ]
+  },
+  {
+    "objectName": "xuchu",
+    "name": "许褚",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "luoyi"
+    ]
+  },
+  {
+    "objectName": "guojia",
+    "name": "郭嘉",
+    "kingdom": "wei",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "tiandu",
+      "yiji"
+    ]
+  },
+  {
+    "objectName": "zhenji",
+    "name": "甄姬",
+    "kingdom": "wei",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "luoshen",
+      "qingguo"
+    ]
+  },
+  {
+    "objectName": "xiahouyuan",
+    "name": "夏侯渊",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "shensu"
+    ]
+  },
+  {
+    "objectName": "zhanghe",
+    "name": "张郃",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "qiaobian"
+    ]
+  },
+  {
+    "objectName": "xuhuang",
+    "name": "徐晃",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "duanliang"
+    ]
+  },
+  {
+    "objectName": "caoren",
+    "name": "曹仁",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "jushou"
+    ]
+  },
+  {
+    "objectName": "dianwei",
+    "name": "典韦",
+    "kingdom": "wei",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "qiangxi"
+    ]
+  },
+  {
+    "objectName": "xunyu",
+    "name": "荀彧",
+    "kingdom": "wei",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "jieming",
+      "quhu"
+    ]
+  },
+  {
+    "objectName": "caopi",
+    "name": "曹丕",
+    "kingdom": "wei",
+    "maxHp": 3,
+    "gender": "male",
+    "lordSkill": "songwei",
+    "skills": [
+      "xingshang",
+      "fangzhu"
+    ]
+  },
+  {
+    "objectName": "liubei",
+    "name": "刘备",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "lordSkill": "jijiang",
+    "skills": [
+      "rende"
+    ]
+  },
+  {
+    "objectName": "guanyu",
+    "name": "关羽",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "wusheng"
+    ]
+  },
+  {
+    "objectName": "zhangfei",
+    "name": "张飞",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "paoxiao"
+    ]
+  },
+  {
+    "objectName": "zhugeliang",
+    "name": "诸葛亮",
+    "kingdom": "shu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "kongcheng",
+      "guanxing"
+    ]
+  },
+  {
+    "objectName": "zhaoyun",
+    "name": "赵云",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "longdan"
+    ]
+  },
+  {
+    "objectName": "machao",
+    "name": "马超",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "mashu",
+      "tieqi"
+    ]
+  },
+  {
+    "objectName": "huangyueying",
+    "name": "黄月英",
+    "kingdom": "shu",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "qicai",
+      "jizhi"
+    ]
+  },
+  {
+    "objectName": "huangzhong",
+    "name": "黄忠",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "liegong"
+    ]
+  },
+  {
+    "objectName": "weiyan",
+    "name": "魏延",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "kuanggu"
+    ]
+  },
+  {
+    "objectName": "pangtong",
+    "name": "庞统",
+    "kingdom": "shu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "lianhuan",
+      "niepan"
+    ]
+  },
+  {
+    "objectName": "wolong",
+    "name": "卧龙诸葛亮",
+    "kingdom": "shu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "bazhen",
+      "kanpo",
+      "huoji"
+    ]
+  },
+  {
+    "objectName": "liushan",
+    "name": "刘禅",
+    "kingdom": "shu",
+    "maxHp": 3,
+    "gender": "male",
+    "lordSkill": "ruoyu",
+    "skills": [
+      "xiangle",
+      "fangquan"
+    ]
+  },
+  {
+    "objectName": "menghuo",
+    "name": "孟获",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "huoshou",
+      "zaiqi"
+    ]
+  },
+  {
+    "objectName": "zhurong",
+    "name": "祝融",
+    "kingdom": "shu",
+    "maxHp": 4,
+    "gender": "female",
+    "skills": [
+      "juxiang",
+      "lieren"
+    ]
+  },
+  {
+    "objectName": "sunquan",
+    "name": "孙权",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "lordSkill": "jiuyuan",
+    "skills": [
+      "zhiheng"
+    ]
+  },
+  {
+    "objectName": "ganning",
+    "name": "甘宁",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "qixi"
+    ]
+  },
+  {
+    "objectName": "lvmeng",
+    "name": "吕蒙",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "keji"
+    ]
+  },
+  {
+    "objectName": "huanggai",
+    "name": "黄盖",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "kurou"
+    ]
+  },
+  {
+    "objectName": "zhouyu",
+    "name": "周瑜",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "yingzi",
+      "fanjian"
+    ]
+  },
+  {
+    "objectName": "daqiao",
+    "name": "大乔",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "guose",
+      "liuli"
+    ]
+  },
+  {
+    "objectName": "luxun",
+    "name": "陆逊",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "qianxun",
+      "lianying"
+    ]
+  },
+  {
+    "objectName": "sunshangxiang",
+    "name": "孙尚香",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "xiaoji",
+      "jieyin"
+    ]
+  },
+  {
+    "objectName": "sunjian",
+    "name": "孙坚",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "yinghun"
+    ]
+  },
+  {
+    "objectName": "xiaoqiao",
+    "name": "小乔",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "hongyan",
+      "tianxiang"
+    ]
+  },
+  {
+    "objectName": "taishici",
+    "name": "太史慈",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "tianyi"
+    ]
+  },
+  {
+    "objectName": "zhoutai",
+    "name": "周泰",
+    "kingdom": "wu",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "buqu"
+    ]
+  },
+  {
+    "objectName": "lusu",
+    "name": "鲁肃",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "haoshi",
+      "dimeng"
+    ]
+  },
+  {
+    "objectName": "erzhang",
+    "name": "张昭＆张纮",
+    "kingdom": "wu",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "zhijian",
+      "guzheng"
+    ]
+  },
+  {
+    "objectName": "huatuo",
+    "name": "华佗",
+    "kingdom": "qun",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "jijiu",
+      "qingnang"
+    ]
+  },
+  {
+    "objectName": "lvbu",
+    "name": "吕布",
+    "kingdom": "qun",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "wushuang"
+    ]
+  },
+  {
+    "objectName": "diaochan",
+    "name": "貂蝉",
+    "kingdom": "qun",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "biyue",
+      "lijian"
+    ]
+  },
+  {
+    "objectName": "yuanshao",
+    "name": "袁绍",
+    "kingdom": "qun",
+    "maxHp": 4,
+    "gender": "male",
+    "lordSkill": "xueyi",
+    "skills": [
+      "luanji"
+    ]
+  },
+  {
+    "objectName": "yanliangwenchou",
+    "name": "颜良＆文丑",
+    "kingdom": "qun",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "shuangxiong"
+    ]
+  },
+  {
+    "objectName": "jiaxu",
+    "name": "贾诩",
+    "kingdom": "qun",
+    "maxHp": 3,
+    "gender": "male",
+    "skills": [
+      "weimu",
+      "wansha",
+      "luanwu"
+    ]
+  },
+  {
+    "objectName": "pangde",
+    "name": "庞德",
+    "kingdom": "qun",
+    "maxHp": 4,
+    "gender": "male",
+    "skills": [
+      "mashu",
+      "mengjin"
+    ]
+  },
+  {
+    "objectName": "zhangjiao",
+    "name": "张角",
+    "kingdom": "qun",
+    "maxHp": 3,
+    "gender": "male",
+    "lordSkill": "huangtian",
+    "skills": [
+      "leiji",
+      "guidao"
+    ]
+  },
+  {
+    "objectName": "caiwenji",
+    "name": "蔡文姬",
+    "kingdom": "qun",
+    "maxHp": 3,
+    "gender": "female",
+    "skills": [
+      "beige",
+      "duanchang"
+    ]
+  }
+]

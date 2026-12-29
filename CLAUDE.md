@@ -1,0 +1,207 @@
+# 三国杀网页版复刻 — 项目规范
+
+本文件是本项目的最高约定。改规范先改本文件，再改代码。
+
+## 项目定位
+
+在浏览器里单机玩三国杀。首期目标：**身份局 5-8 人，1 个人类 + 6 个可调难度 AI**，能打完一整局并给出正确的胜负结算。
+
+本期**不做**：联机、服务端、账号、匹配、排行榜、聊天、国战与双将、移动端适配。
+
+扩展内容的纳入时机见 `docs/decisions/20261012-军争篇与风火林山的纳入时机.md`：**军争篇在 M1 之后作为 M1.5 单独做**（M1 保持官方标准版 108 张不变）；**风火林山 26 人已在当前将池内**；后续 M2 是否/如何再补将（于吉、董卓、邓艾、姜维、孙策、左慈等）待重排，不列为既定范围。
+
+**将池口径**：`src/data/generals.json` 的 **51 将** = 身份局经典标准版 25 将 + 神话再临·风火林山 26 人（风 7，含张角；火 8；林 7；山 4），分布魏 14、蜀 14、吴 14、群 9。**不是官方身份局标准版名单**（其中仅 25 名属于经典标准版，26 名来自扩展包）。原《三国杀·国战》标准版名单里的 9 名国战新增将（乐进、甘夫人、丁奉、马腾、孔融、纪灵、田丰、潘凤、邹氏）已按 owner 2026-12-28 晚要求删除；于吉、董卓、邓艾、姜维、孙策、左慈本就不在池，不补。候选池是全部 51 将随机抽取，不设主公白名单、不缩池。数据核对、纠错项与不动引擎判据的决定见 `docs/decisions/20261228-标准版数据口径与纠错.md`；精简与马超技能见 `docs/decisions/20261228-武将池精简与马超技能.md`。
+
+**已实装技能现状**：截至 2026-12-29 批次8交付后（旧经典 Chibi 2011）`src/data/skills.json` 共 **85 条 = 7 主公技（护驾 hujia、颂威 songwei、激将 jijiang、若愚 ruoyu、救援 jiuyuan、血裔 xueyi、黄天 huangtian，仅主公授予）+ 78 一般技能 key**；`generals.json` **51/51 将全部设一般 `skills`（引用 79 次，`mashu` 马超/庞德复用 → 去重 78）、0 白板**；**7 将设 `lordSkill`**（曹操 hujia、曹丕 songwei、刘备 jijiang、刘禅 ruoyu、孙权 jiuyuan、袁绍 xueyi、张角 huangtian）。批次8新增 5 一般 key：`buqu` 不屈(周泰)、`guanxing` 观星(诸葛亮)、`duanliang` 断粮(徐晃)、`lianhuan` 连环(庞统)、`huoji` 火计(卧龙诸葛亮)；补全周泰[buqu]、诸葛亮[kongcheng,guanxing]、徐晃[duanliang]、庞统[lianhuan,niepan]、卧龙[bazhen,kanpo,huoji]。标准 `cards.json` 仍 108 张未改；仅 `src/data/virtual-cards.json` 兵粮寸断/铁索连环/火攻三条元数据由技能生成虚拟牌，不入牌堆。审查状态：**张飞、批次1/2a/2b、批3-r2、批4-r4、批5-r2、批6-r2、批次7、批次8-r2 全部正式过审（审查口径合计 86 条 = 原 81 条 + 批次8新增 5 条）**。批次7复验退回项经phase36最终复审核销正式通过（G1-03决策B留档）；批次8-r2经phase37 GX定向复核正式通过：`tmp/review-phase37/gx/report.md` 关闭GX-01/GX-02/GX-03与GX36-01（无阻断/重要/一般残余，仅同分二级择优建议不阻断），观星AI `arrangeGuanxing` 位掩码DP全局最优一一分配，自然36局自有延时77次全部最优（严格regret0；严格次优0例、1例同分不同分配：seed4377同分19但两套算法分配不同、均最优且不改变判定/消耗；同分只保留先生成分配），自有闪电48次全安全0自伤。**DL-03断粮AI残余R1一般已记录并由owner接受为简单AI身份边界、非阻断保留，不称完全关闭/已修核销**。数据 `src/data//*.json` 与 `openspec/specs/` 主 spec 是单一事实源，路线与状态见 `docs/decisions/20261229-M2技能补齐总览.md`。
+
+## 目录约定
+
+```
+├─ CLAUDE.md              本文件。项目规范
+├─ NOTICE                 素材署名。素材许可见下
+├─ index.html             唯一入口
+├─ .claude/               项目级配置与 SOP 技能：settings.json、skills/{gg-plan,gg-apply}
+├─ openspec/              规范目录：changes/ 在做的 change、specs/ 归档后产出的主 spec
+├─ docs/                  决策与依据。约定见 docs/README.md
+│   ├─ 里程碑清单.md      人看的里程碑总表（M1 的 22 个 change + M1.5/M2/M3 草案）。**非权威，agent 不用它**
+│   ├─ bug-log.md         缺陷记录（现象 → 根因 → 改法 → 状态），只追加不删
+│   ├─ decisions/         决策存档，YYYYMMDD-<短名>.md
+│   ├─ prototype/         UI 原型（单文件 HTML + 重叠/交互自检）。素材副本不入 git
+│   └─ reference/         外部资料的本地参考缓存（wiki 正文）。**不入 git**
+├─ scripts/               抽取/同步脚本（Node，.mjs）。目前只有 sync-assets.mjs（素材同步）；文本抽取脚本 `extract-lang.mjs` 归 M2，见下方「命名约定」的 M1/M2 文本口径
+├─ public/assets/         图片与音频。**不入 git**，由脚本从参照仓库同步生成
+├─ src/
+│   ├─ engine/            引擎。**零浏览器 API**，见下方硬约束
+│   │   ├─ types.ts          卡牌/花色/势力/身份/阶段/位置/移动原因/结算结构体等基础类型
+│   │   ├─ event.ts          事件枚举 + 负载类型表 + 技能接口 + defineSkill
+│   │   ├─ room.ts           Room：局面、牌堆、位置映射、ask 层、trigger 总线、伤害栈
+│   │   ├─ player.ts         Player：体力、手牌、装备、判定区、技能、距离与攻击范围、出牌历史
+│   │   ├─ phase.ts          回合驱动（阶段推进）
+│   │   ├─ play-phase.ts     出牌阶段循环（反复问「出牌或结束」直到放弃）
+│   │   ├─ gamerule.ts       各阶段的通用工作（摸牌、弃牌…）
+│   │   ├─ damage.ts         伤害链（十道通知 + 防止 + 濒死入口）
+│   │   ├─ dying.ts          濒死求桃与死亡结算
+│   │   ├─ judge.ts          判定流程（抽牌 → 改判 → 收尾）与 judgeGood
+│   │   ├─ identity.ts       身份局规则：分配、胜负判定、击杀奖惩
+│   │   ├─ general.ts        武将元数据查询与选将
+│   │   ├─ general-skills.ts 一般武将技能注册表与实现（马超马术 mashu/铁骑 tieqi、张飞咆哮 paoxiao、批1–4 触发/锁定/转化类等；完整清单以 data 与 skills/general 主 spec 为准）
+│   │   ├─ batch6-skills.ts  批6驱虎/烈刃/天义/流离/天香/好施/缔盟/固政/无双/离间/乱武（BATCH6_SKILL_FACTORIES；批次6-r2已正式过审；B3三项一般AI与好施finished守卫已修并由phase36核销关闭，无双求闪横幅第1/2张等未做项作为非阻断残留保留）
+│   │   ├─ batch7-skills.ts  批7涅槃/放逐/据守/悲歌/断肠/放权/巧变（BATCH7_SKILL_FACTORIES；批次7已正式通过/已过审，G1-03成本时点为刻意偏离Chibi决策B留档）
+│   │   ├─ batch8-skills.ts  批8不屈/观星/断粮/连环/火计（BATCH8_SKILL_FACTORIES，注册进 general-skills；批次8-r2经phase37 GX定向复核正式通过/已过审，GX36-01关闭；DL-03残余R1一般由owner接受为简单AI边界非阻断保留，不称完全关闭）
+│   │   ├─ pindian.ts        批6拼点模板（K13/A1、同点发起者没赢、公开亮牌与Pindian弃牌；批6-r2已正式过审）
+│   │   ├─ active-skills.ts  批5出牌阶段非牌主动技能通道与八条基础主动技（制衡/苦肉/反间/结姻/直谏/青囊/强袭/仁德；批次5-r2已过审）
+│   │   ├─ lord-skills.ts    七个主公技实现：护驾 hujia、颂威 songwei、激将 jijiang（响应+批7主动使用支）、若愚 ruoyu、救援 jiuyuan、黄天 huangtian（批7任意时点主动行动）；血裔 xueyi 经 general-skills 注册，规则归 skills/lord
+│   │   ├─ session.ts        开局编排（建房、发牌、选将、跑到结束）
+│   │   ├─ equipment-skills.ts 17 件装备的技能与注册表（防具/武器/坐骑）
+│   │   ├─ agent.ts          Agent 接口：人类与 AI 的唯一汇合点
+│   │   ├─ presenter.ts      Presenter 接口 + UI 通知枚举。引擎只认接口
+│   │   ├─ rng.ts            确定性随机数
+│   │   ├─ deck.ts           牌表读取与具现化（读 src/data/cards.json）
+│   │   ├─ card.ts           虚拟牌与子牌的纯函数
+│   │   ├─ card-moves.ts     牌的移动通道：moveCardsAtomic + 两个可拦截事件
+│   │   ├─ wrapped-card.ts   房间级可变牌面（改判/改花色/旗标）
+│   │   ├─ equipment.ts      装备元数据查询（读 src/data/equips.json）
+│   │   ├─ card-def.ts       牌型行为定义面：CardDef 接口 + 默认实现 + 注册表
+│   │   ├─ exp-pattern.ts    表达式解析与匹配（牌名/花色/点数三段）
+│   │   ├─ card-limitation.ts 处理方式下的禁限规则
+│   │   ├─ card-use.ts      用牌的唯一入口（useCard 主流程 + usableCardsOf 候选 + 目标校验与排序）
+│   │   ├─ settlement.ts    单目标结算 cardEffect（可被抵消的判定入口）
+│   │   └─ index.ts          公开入口。web 层与测试只从这里 import
+│   ├─ ai/                AI 实现（读引擎状态，不碰 DOM）
+│   ├─ web/               浏览器层：渲染、输入、HumanAgent、种子解析（seed.ts）、节拍表（pace.ts，快/慢档）、样式
+│   └─ data/
+│       ├─ *.json         我们手写的权威数据（cards.json 108 张牌表、equips.json 装备元数据、
+│       │                  generals.json 51 将、skills.json 技能名与描述）。入 git
+│       └─ generated/     从参照仓库抽取的生成物。**不入 git**，可随时重建
+├─ tests/                 单测 + 固定种子集成测 + 自对弈冒烟
+└─ tmp/                   临时产出（探针脚本、审查中间物、一次性核对工具）。**不入 git**，可随时删
+```
+
+## 硬约束
+
+1. **引擎零浏览器 API。** `src/engine/**` 与 `src/ai/**` 禁止 import `src/web/**`，禁止引用 `window`/`document`/`fetch`/`Image`/`Audio`/`localStorage`/`navigator`，禁止 `Math.random`。由 `eslint.config.js` 强制。
+   - 原因：引擎将来可能原样搬到 Node 做联机服务端。任何一处 DOM 依赖都会让搬运变成重写。
+2. **随机数只能走 `room.rng`。** 洗牌、判定、随机选将、AI 随机决策全走它。同一个种子必须复现同一局，否则 AI 自对弈测试与 bug 复现都失效。
+3. **所有询问都是 `Promise`。** 引擎不阻塞、不轮询、不用回调。人类与 AI 都通过 `Agent` 接口应答，Room 不区分人机。
+4. **引擎永不 import UI，UI 只订阅引擎。** 引擎通过 `Presenter.onNotify` 发布通知；引擎 `await` 该回调的时机就是「等动画播完」的时机。人类输入通过 `HumanAgent` 注入。
+
+## 命名约定
+
+- OpenSpec change 一律命名为 **`phaseNN-<kebab-描述>`**，NN 为两位序号（`phase01`、`phase02`……`phase22`），序号即 `docs/decisions/20261012-M1变更切分与依赖顺序.md` 里的实施序号。例：`phase01-add-standard-108-deck`。这样 `openspec list` 一屏就能看出实施顺序。
+  - **唯一破例形式**：某个 change 在规划期被判定过大时，可拆成 `phaseNN-<前半>` 与 `phaseNNb-<后半>`。**拆之前先改切分决策档**，并在那里写清拆分理由与新的依赖行。不允许出现 `phase14a`/`phase14c` 这类多于一个后缀的形式。
+  - **`phaseNNb` 眼下没有在用的例子**：唯一用过的一次（`phase14b`）已于 2026-10-16 改回独立序号 **`21`**——因为它实际排在最后（`20` 之后），而「序号即实施序号」是这条约定存在的理由。改名经过见 `docs/decisions/20261012-M1变更切分与依赖顺序.md` 的「追加：`14b` 更名为 `21`」。**破例形式本身保留**，只是别把它当成默认做法。
+- 卡牌 `objectName`、技能名、武将名一律沿用参照仓库的 key（拼音小写，如 `slash`/`jianxiong`/`caocao`）。**不要自创**，否则素材与文本映射断裂。
+- 素材路径用参照仓库的命名。放进 `public/` 后：文件是 `public/assets/image/card/<objectName>.png`，URL 是 `/assets/image/card/<objectName>.png`；武将卡面 `…/image/general/<pinyin>.jpg`（由 `image/generals/card/<pinyin>.jpg` 拷来）；技能语音 `…/audio/skill/<skill><n>.ogg`。拷贝脚本只复制，不做任何图像处理（见下「素材许可」）。
+- 中文文本不进代码，代码里只用 key。卡牌名、技能名、技能描述、询问提示、台词全部走 key。
+  - **M1 期（历史）**：文本集中在手写的 `src/data/cards.json`（牌名与效果描述）与 `src/data/skills.json`（技能名与描述）。这两个文件是手写的权威数据，**入 git**。M1 文本量小（32 个牌型：3 基本 + 12 锦囊 + 17 装备，另有 4 个主公技；2026-12-28 晚 `skills.json` 增马超的 `mashu`、`tieqi` 共 6 条；2026-12-29 增张飞的 `paoxiao` 共 7 条），手写比写脚本更快也更准。
+  - **现行（截至 2026-12-29 批次8交付后）**：文本仍手写于 `src/data/*.json` 并作为单一事实源：`cards.json` 108 张牌表（未改）、`equips.json` 17 件装备、`generals.json` 51 将、`skills.json` **85 条（7 主公技 + 78 一般技能 key；generals 一般技能引用 79 次含 mashu 复用）**、`virtual-cards.json` 3 条虚拟军争牌元数据（不入牌堆）。`scripts/extract-lang.mjs` 与 `src/data/generated/` 文本尚未启用；后续是否切换抽取按 M2 重排再定。具体条数与绑定以数据、实现、测试及 `openspec/specs/skills/general|skills/lord` 为准，不要在本文件维护逐技能清单。
+
+## 参照仓库
+
+`D:\GitRepository\QSanguosha`（QSanguosha-Hegemony 分支，2022 年后停更）。
+
+- **只读。** 不修改、不在其中执行构建、不提交。它是规则与素材的参照系。
+- 它是 C++/Qt 桌面程序，**本体只有国战规则**。身份局的身份分配、主公技、选将、胜负判定与击杀奖惩**不能拿它当来源**（`src/server/gamerule.cpp:920 getWinner` 与 `:901 rewardAndPunish` 是国战语义），必须照官方身份局规则自写。但**调用位置**可以参照（例如死亡后 `BuryVictim` 的处理在 `gamerule.cpp:731-756`）。
+- 它的事件总线与技能接口形状是本项目的骨架来源：`src/core/structs.h`（事件枚举）、`src/core/skill.h`（技能基类族）、`src/server/roomthread.cpp`（触发排序）、`src/server/room.cpp`（伤害/濒死/死亡链）、`src/server/gamerule.cpp`（阶段工作）。
+- 它用 `QSemaphore` 把异步询问伪装成同步阻塞（`room.cpp` 的 `getResult`）。**这个做法不能照搬**，本项目一律 `Promise`。
+
+### 取外部资料（规则/牌表/技能文本）
+
+- **参照仓库提供不了牌堆组成**（它是国战牌堆），也**没有主公技、没有身份局规则、没有左慈**。这几块要去 biligame 三国杀 Wiki 取。
+- **访问方式**：直连 `wiki.biligame.com` 返回 `567`（WAF 按出口 IP 拦）；走本机代理可过：`curl -x http://127.0.0.1:7890 …`。请求间隔 **≥3 秒**，连发会被限流。
+- **取数据接口**：`api.php?action=parse&page=<页面名>&prop=wikitext&format=json`（原始 wikitext，比 HTML 干净）。找页面名用 `action=query&list=search&srsearch=<关键词>`。SemanticMediaWiki 动态渲染的页面（如 `激将` 这类消歧页）wikitext 里没有正文，改用 `prop=text` 取渲染后 HTML 再剥标签。
+- **口径陷阱**：wiki 分 `sgs`（桌游）与 `sgsol`（OL/线上）两套。技能普遍有「经典」与「界」两版，**一律锁「经典」**（取 `|经典技能描述=` 字段）；「界」是 OL 强化版，规则与线下不同。
+- **版权**：wiki 正文按 CC BY-SA 系授权，**不要搬进仓库**。抓下来的原文本地放在 `docs/reference/`（已在 `.gitignore`），仓库里只落我们自己写的规则表述与事实性数据，并标注来源。
+- 已验证可取的页面：`标准包卡牌`、`军争篇卡牌`（sgsol）、`主公技`、`护驾`/`激将`/`救援`/`黄天`、`左慈`/`化身`/`新生`、`青龙偃月刀`/`方天画戟`/`寒冰剑`/`仁王盾`。
+
+## 素材许可（重要，别踩）
+
+- **代码**：GPLv3。本项目若分发，整体须 GPLv3 兼容。
+- **素材**（`image/`、`audio/`、`font/`、`skins/`、`hero-skin/`、`resource/`）：**CC BY-NC-ND 4.0**。含义：
+  - **署名**必须：见 `NOTICE`。
+  - **非商业**：不得用于任何商业用途。
+  - **禁止演绎**：不得改图、裁剪、重新压缩、抠图、做精灵图、调色。只能原样引用。
+- 因此：`scripts/sync-assets.mjs` 只做复制，不做任何图像处理；`public/assets/` 不入 git（体积 109M+，且避免随仓库再分发）。
+
+## 命令
+
+```bash
+pnpm dev        # 开发服务器
+pnpm build      # 类型检查 + 生产构建
+pnpm test       # 单测与集成测（vitest run）
+pnpm lint       # ESLint，含引擎边界规则
+```
+
+改完代码必须跑 `pnpm lint && pnpm test`，不要只改不验。
+
+## 工作流
+
+- **OpenSpec**：本项目已接入（`@fission-ai/openspec` 项目级 devDependency，`openspec/` 为规范目录）。新功能、行为变更、跨文件改动先走提案：`/opsx:propose`，实现完成后 `/opsx:apply` 与 `/opsx:archive`。改本文件或改架构这类「规范先行」的动作，先提 OpenSpec change 再动手。
+- **计划 SOP**：`/gg-plan`（`.claude/skills/gg-plan/`）。需求澄清只问阻塞点 → 进 plan mode → 调研与影响分析 → 最小范围 → 大工程先做方案对抗审查 → 呈现 plan 等你确认 → **确认后才** `/opsx:propose`。
+- **实施 SOP**：`/gg-apply`（`.claude/skills/gg-apply/`）。实施 → **编码 agent 与审查 agent 分离的对抗式审查** → 审查-修复循环（默认 3 轮）→ 类型检查/构建 → 启动应用交你人工测试。编码三原则：最小范围、无过度功能、不破坏既有功能。
+- **Ponytail**（项目级已启用，见 `.claude/settings.json`）：反过度工程。最小完整改动，不留「将来可能用」的代码。
+- **Caveman**（用户级已生效）：输出压缩，不压缩技术事实。
+
+## 质量要求
+
+- 新技能、新卡牌必须有针对性单测（给定状态 + 事件，断言触发/成本/效果）。
+- 引擎改动必须过固定种子的自对弈冒烟测，它是抓异步死锁最有效的手段。
+- 不用 `Math.random`（走 `room.rng`）、不写绕过标记、不为让测试通过而改断言。找根本原因。
+- 技能实现以参照仓库 C++ 实现 + 官方规则为来源，不凭记忆写。
+
+## 清理规则
+
+- `tmp/` 是临时产出，可随时整个删掉。探针脚本、审查中间物、一次性核对工具都放这里，**不要写到项目外**（桌面等）。
+- `public/assets/`、`src/data/generated/` 是生成物，可随时删掉重建（跑对应脚本）。
+- `src/data/*.json` 是手写的权威数据，**不可删**。
+- `docs/prototype/assets/` 是原型用的素材副本，可随时删；重建方式见 `docs/prototype/README.md`（无脚本，按文档里的源目录再拷一次）。
+- 技能模板化后若某技能只剩骨架代码，删掉骨架，不要留「将来可能用」的死代码。
+
+## 里程碑
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M0 | 骨架：工程、引擎空壳、假牌局跑通；**修订后 M0：1v1 人机验收**（1 人类 + 1 AI，随机先后手，双方 5 候选，起手 4 张、先手首回合摸 2，严格玩家可见出牌日志） | 完成；修订后验收口径由 `phase23`（`openspec/changes/phase23-add-1v1-acceptance-and-play-log/`）落地，待人工验收 |
+| M1a | 事件总线 + 回合驱动 + 基本牌（杀/闪/桃）+ 距离 | 完成（change 01–10 已归档） |
+| M1b | 锦囊 + 装备（含无懈可击、判定牌、延时锦囊） | 完成（change 11–14 已归档；`21` 的 5 件装备已在 `phase21` 补齐） |
+| M1c | 身份分配 + 选将 + 主公技 + 胜负判定 + 击杀奖惩 | 完成（change 15–17 已归档；三个 change 的人工验收项留空归档） |
+| M1d | 一局完整身份局：简单 AI + DOM UI | change 18–20 已实施，**待人工验收后归档**；`phase21`（5 件装备）已实施，与前者一并等人工验收；`phase22` 已归档（2026-10-21）；`phase23`（修订后 M0：1v1 人机验收 + 严格出牌日志）已实施，待人工验收；`phase24`（默认随机种子、将池精简 51、马超实装）已实施，待人工验收；`phase25`（张飞咆哮）已过审；`phase38`（牌桌节拍与过程反馈：集中快/慢档停留表 `pace.ts`、`#btnPace`/`?pace=`/`localStorage` 档位、出牌入场/箭头描线/判定入场/受击闪红/回血飘字/字幕）已实施并经两轮独立审查，待人工验收；`phase41`（Web 终局「重新开始」整局重建与显式种子后继/默认重开新随机、选将候选整卡悬停/聚焦显示全部技能与主公技、牌桌舞台 `#stage` 与独立日志栏 `aside.log#logPanel` 分区隔离、手牌实体牌花色符号+中文花色名+点数角标）已实施并通过本 worker 真实浏览器自测，首轮独立审查退回4项（真实双击重开误选新局候选重要项、窄矮窗选将顶部裁切、重开后URL seed不一致、debug报告压日志/手牌ARIA措辞）后已 r1 返修（指针短闩400ms仅挡指针点击、`.chooser-body`安全居中、显式seed重开`history.replaceState`同步地址栏、debug报告归`#stage`；证据`tmp/ui-restart-tooltip-fix/`），r2 复审确认窄矮窗/URL seed/debug 归舞台/ARIA 口径关闭，仅退回重要 1（400ms 固定墙钟短闩被 469ms 慢双击与 200ms 三连击第三击击穿）；r3 已改 `pointer-latch.ts` 单调 `performance.now()` 600ms 滑动静默期（被吞的候选指针点击每次续期至 now+600ms，键盘 `detail===0` 立即放行并清除，新局 mount 归零），真实 Chromium 10 场景（120/350/450/500ms 第二击、三连 200+200、四连 500×3、t1=300→t2>600 续期、静默后单击/双击候选、键盘 Enter/Space 立即）全过，全量 100 files/1556 tests 通过，证据 `tmp/ui-restart-tooltip-fix-r3/`；待 r3 独立快速复核与人工验收；`phase26`–`phase35`（M2 批次1–8、批4最后修复、批6复验修复）已交付并保持 active：**张飞、批1/2a/2b、批3-r2、批4-r4、批5-r2、批6-r2、批次7、批次8-r2 正式过审共86条（审查口径，原81+批次8新增5）**（G1-03成本时点决策B留档）；批次8-r2经phase37 GX定向复核正式通过（GX-01/GX-02/GX-03与GX36-01关闭）；DL-03断粮AI残余R1一般已记录并由owner接受为简单AI身份边界、非阻断保留，不称完全关闭；待人工验收后归档（状态见总览） |
+| M1.5 | 军争篇 52 张（连环与属性伤害传导、酒、火攻、五件装备） | 未开始 |
+| M2 | 当前将池 **51 将**（身份经典标准 25 + 风火林山 26）的剩余技能实装 + 三档 AI | 进行中（技能实装已到批次8）；截至 2026-12-29 批次8交付后 `skills.json` **85 条（7 主公技 + 78 一般 key）**、generals 一般技能引用 79 次（`mashu` 复用）、**51/51 将全部绑定一般 skills、0 白板**、7 将设 lordSkill（曹操/曹丕/刘备/刘禅/孙权/袁绍/张角；规则归 `skills/lord`）。批8新增周泰不屈、诸葛亮观星、徐晃断粮、庞统连环、卧龙火计并补全绑定；标准 `cards.json` 仍108张，虚拟军争牌仅三条元数据不入牌堆。审查状态：**张飞、批1/2a/2b、批3-r2、批4-r4、批5-r2、批6-r2、批次7、批次8-r2 正式过审共86条（审查口径，原81+批次8新增5）**；批次7经phase36最终复审核销正式通过；批次8-r2经phase37 GX定向复核正式通过，GX-01/GX-02/GX-03与GX36-01关闭；DL-03断粮AI残余R1一般已记录并由owner接受为简单AI身份边界、非阻断保留，不称完全关闭。三档 AI 待后续；路线与状态见 `docs/decisions/20261229-M2技能补齐总览.md`；数据/主 spec 为事实源。 |
+| M3 | 音效、台词、动画、回放、脚本固化 | 未开始 |
+
+M1 已切成 **22 个 OpenSpec change**（每个可独立验收；原 20 个，`14` 拆出的那一半 2026-10-16 从 `14b` 改编号为 `21`；`22` 为 2026-10-18 追加的 UI 修订）。**序号↔change 名的路由索引与依赖链见 `docs/decisions/20261012-M1变更切分与依赖顺序.md`；每个 change 的范围与验收，权威位置是 `openspec/changes/`**。仓库外另有一份阶段性草案 `C:\Users\Administrator\.claude\plans\cheerful-strolling-galaxy.md`——它非权威、随 change 建立逐步作废，不要拿它当清单来源。
+
+**已归档 18 个**（`phase01`–`phase10` 于 2026-10-14、`phase11`–`phase14` 于 2026-10-15、`phase15`–`phase17` 于 2026-10-15 同日晚些、`phase22` 于 2026-10-21）：它们的范围与验收在 `openspec/changes/archive/2026-10-{14,15,21}-phaseN-*/`，需求已并成主 spec（`openspec/specs/` 下 17 个 capability：前 12 个是 `deck/standard-108`、`cards/basic`、`cards/tricks`、`engine/card-moves`、`engine/card-system`、`engine/card-usage-history`、`engine/damage-and-death`、`engine/distance`、`engine/equipment`、`engine/judge`、`engine/settlement-interrupt`、`engine/turn-flow`；`phase15`–`17` 又加了 `rules/identity-mode`、`rules/general-selection`、`skills/lord`；`phase22` 又加了 `ui/table-feedback`；M2 补技能后另建 `skills/general`，与 `skills/lord` 分工：一般技能归前者，五个主公技含血裔归后者）。**新 change 的范围与验收仍看 `openspec/changes/<change>/`，已归档的看 `archive/`，已落定的需求看 `openspec/specs/`。** `phase01`–`phase17` 与 `phase22` 已归档；**`phase18`–`phase21` 已实施（差人工验收，待归档）**——`phase21`（装备的 5 件新机制，原名 `14b`）已于 2026-10-17 实施完成并经三轮对抗式审查。
+
+**收官与数据纠错时定下的偏离与口径更正**（与参照仓库不一致、或与本文档其它处不一致的地方）：
+- `docs/decisions/20261014-phase08-10实施中的偏离与口径更正.md`（伤害/濒死/基本牌那批）
+- `docs/decisions/20261015-phase11-14实施中的偏离与口径更正.md`（锦囊/无懈/判定/装备那批）
+- `docs/decisions/20261017-phase21实施中的偏离与口径更正.md`（5 件装备、转化技与防具判据那批）
+- `docs/decisions/20261228-修订后M0的1v1人机验收口径.md`（修订后 M0：2 人身份与随机先手、双方 5 候选、1v1 终局不发击杀奖励、AI 不资敌、玩家可见严格日志；`phase23`）
+- `docs/decisions/20261228-标准版数据口径与纠错.md`（标准版数据官方核对：当时 60 将实为国战标准版名单、关羽/吕布体力上限 4、牌面与主公技文案纠错；只改数据文案，不动引擎判据与候选池。文末已追加：现行将池精简为 51）
+- `docs/decisions/20261228-武将池精简与马超技能.md`（owner 实机反馈三项：默认随机种子用 Web Crypto、将池删 9 国战新增将留 51、马超实装马术/铁骑引擎层封【闪】与人机交互/日志；其余 46 将仍白板——phase24 时点，phase25 起张飞已实装）
+- `docs/decisions/20261229-张飞咆哮与通用技能扩展.md`（owner 实机反馈首批补技能：张飞实装锁定技咆哮，复用 `slashLimitExtra` 与连弩同通道；响应/被迫用牌不计出牌阶段次数；其余 45 将与四主公将非主公技能仍待后续批次）
+- `openspec/changes/phase24-add-machao-skills-random-seed-and-pool-51/`（phase24 的 proposal / design / tasks / specs 增量）
+- `openspec/changes/phase25-add-paoxiao-and-skill-registry/`（phase25 的 proposal / design / tasks / specs 增量）
+- `docs/decisions/20261229-M2技能批次1-锁定被动与同步钩子.md`（M2 批次1：13 新 key + 庞德复用 mashu；锁定被动/禁止判据/同步钩子/可选触发；部分将仅实装部分技能）
+- `openspec/changes/phase26-add-batch1-general-skills/`（phase26 的 proposal / design / tasks / specs 增量）
+- `docs/decisions/20261229-M2技能批次2a-判定改判与受伤触发.md`（批2a 10 技能、复验修复、D7 最终口径）与 `openspec/changes/phase27-add-batch2a-judgment-and-damage-skills/`
+- `docs/decisions/20261229-M2技能批次2b-红颜与失牌技能.md`（红颜有效花色层、行殇/枭姬/连营、批次1复验修复）与 `openspec/changes/phase28-add-batch2b-redsuits-and-losing-card-skills/`
+- `docs/decisions/20261229-M2技能批次3-阶段摸牌南蛮与完杀.md` 与 `openspec/changes/phase29-add-batch3-draw-and-savage-skills/`（批3，r2复验通过；active待人工验收归档）
+- `docs/decisions/20261229-M2技能批次4-转化牌模板.md` 与 `openspec/changes/phase30-add-batch4-view-as-skills/`、`phase32-add-batch4-final-fixes/`（批4 ViewAs：V1/V2与最后P4B-02/R1/P4B-01/N2/UX修复；**批次4-r4最后修复通过，正式过审**；红颜 N1 已知未统一残留与建议见决策档）
+- `docs/decisions/20261229-M2技能批次5-出牌阶段主动技.md` 与 `openspec/changes/phase31-add-batch5-active-skills/`（批5 主动技通道与八技，**批次5-r2 已正式过审**；仁德暗牌隐私实际字段与单机日志脱敏边界、强袭手牌/装备区武器与范围口径、青囊文案与 Chibi C++ isWounded 差异、保留未做建议见决策档）
+- `docs/decisions/20261229-M2技能批次6-拼点伤害转移与进阶主动技.md` 与 `openspec/changes/phase33-add-batch6-skills/`（批6 11条，**批次6-r2 正式通过**；B1/B2/B4/W修复与B3三项一般AI、好施finished均由phase36核销关闭；仅无双求闪第1/2张横幅等未做非阻断残留见决策档）
+- `docs/decisions/20261229-M2技能批次7-主公技翻面额外回合与觉醒限定.md` 与 `openspec/changes/phase34-add-batch7-lord-flip-extraturn-skills/`（批7 11条：**批次7已正式通过/已过审**；G1-03成本时点保留原子取消为刻意偏离Chibi项目决策B留档）
+- `docs/decisions/20261229-M2技能批次8-不屈观星断粮连环火计.md` 与 `openspec/changes/phase35-add-batch8-final-five-skills/`（批8 5条：周泰不屈/诸葛亮观星/徐晃断粮/庞统连环/卧龙火计；数据85/7主+78一般/79引用/51全绑定0白板；批次8-r2经phase37 GX定向复核正式通过/已过审，GX-01/GX-02/GX-03与GX36-01关闭；DL-03断粮AI残余R1一般记录并由owner接受为简单AI身份边界、非阻断保留，不称完全关闭）
+- `docs/decisions/20261229-M2技能补齐总览.md`（批次路线、数据事实、审查状态与 D7 口径的稳定入口）
+- `docs/decisions/20261229-牌桌节拍与过程反馈.md` 与 `openspec/changes/phase38-polish-play-table-pacing/`（1v1 UX：节拍只挂 6 类通知导致同帧并发、牌静态替换无过程反馈；集中 `src/web/pace.ts` HOLD_MS 慢/快档、`#btnPace` 与 `?pace=`/`localStorage`、入场/描线/判定/受击叠层/回血飘字/中央字幕两行截断；引擎零改动；默认慢档 82.2s、快档 60.45s vs 原 49.5s）
+- `docs/decisions/20261229-Web端终局重开选将悬停牌桌分区与手牌花色.md` 与 `openspec/changes/phase41-web-restart-select-tooltip-hand-suit/`（phase41；含 r1 审查返修：`seed.ts` 显式后继/默认新随机、`session-gate.ts` 代号闸门、`HumanAgent.dispose`、`Table.mount` 重入安全与 `#btnRestart` 真实按钮、`info.ts generalCandidateTooltip` 51 将全技能+7 主公技、`tooltip.ts placeAnchored` 牌桌内夹取、`#app > #stage + aside.log#logPanel` 独立分区、`names.ts cardFaceMark` 实体手牌花色点数角标；引擎/数据/AI 零改动；真实浏览器证据 `tmp/ui-restart-tooltip/`、r1 `tmp/ui-restart-tooltip-fix/`、r3 `tmp/ui-restart-tooltip-fix-r3/`；待独立审查/人工验收/归档）
+
+**写新牌型或 M2 技能前先读这些。**
+
+## 红线
+
+- 不 push、不 rebase、不 `reset --hard`。需要时先问。
+- 不修改 `D:\GitRepository\QSanguosha`。
+- 密钥、token 不进代码、不进 commit、不进日志。

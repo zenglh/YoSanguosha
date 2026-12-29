@@ -1,0 +1,8 @@
+# Godot's local import/cache directory
+.godot/
+
+# Local copies of CC BY-NC-ND art (rebuild with: node godot/prototype/tools/sync-assets.mjs)
+assets/
+
+# Viewport captures written by the prototype (local evidence, not sources)
+screenshots/

@@ -1,0 +1,19 @@
+[
+  { "objectName": "Crossbow", "slot": "weapon", "range": 1 },
+  { "objectName": "DoubleSword", "slot": "weapon", "range": 2 },
+  { "objectName": "QinggangSword", "slot": "weapon", "range": 2 },
+  { "objectName": "IceSword", "slot": "weapon", "range": 2 },
+  { "objectName": "Spear", "slot": "weapon", "range": 3 },
+  { "objectName": "Axe", "slot": "weapon", "range": 3 },
+  { "objectName": "Blade", "slot": "weapon", "range": 3 },
+  { "objectName": "Halberd", "slot": "weapon", "range": 4 },
+  { "objectName": "KylinBow", "slot": "weapon", "range": 5 },
+  { "objectName": "EightDiagram", "slot": "armor" },
+  { "objectName": "RenwangShield", "slot": "armor" },
+  { "objectName": "JueYing", "slot": "defensiveHorse" },
+  { "objectName": "DiLu", "slot": "defensiveHorse" },
+  { "objectName": "ZhuaHuangFeiDian", "slot": "defensiveHorse" },
+  { "objectName": "ChiTu", "slot": "offensiveHorse" },
+  { "objectName": "DaYuan", "slot": "offensiveHorse" },
+  { "objectName": "ZiXing", "slot": "offensiveHorse" }
+]

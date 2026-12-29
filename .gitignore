@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+.vite/
+*.log
+
+# 生成物，可随时重建（见 CLAUDE.md 清理规则）
+public/assets/
+src/data/generated/
+
+# 外部资料的本地参考缓存（wiki 正文是 CC BY-SA，不入库）
+docs/reference/
+
+# 原型用的素材副本（从参照仓库拷贝，CC BY-NC-ND，不入库）
+docs/prototype/assets/
+
+# 临时产出（探针脚本、审查中间物、一次性核对工具）。不入 git，可随时删
+tmp/*
+!tmp/.gitkeep
+
+# 参考截图（外部游戏截图，版权与体积原因不入库；仅供人工对照）
+docs/参考截图/

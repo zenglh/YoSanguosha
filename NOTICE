@@ -1,0 +1,35 @@
+三国杀网页版复刻 — 素材署名
+================================
+
+本项目的美术与音频素材（图片、字体、语音、皮肤）来自开源项目
+QSanguosha 的 Hegemony 分支：
+
+    参照仓库：https://github.com/Mogara/QSanguosha
+    本地路径：D:\GitRepository\QSanguosha
+
+素材许可：Creative Commons Attribution-NonCommercial-NoDerivatives 4.0
+International (CC BY-NC-ND 4.0)
+    https://creativecommons.org/licenses/by-nc-nd/4.0/
+
+使用条款：
+
+  Attribution（署名）
+      必须保留本署名，并说明素材来源与许可。
+
+  NonCommercial（非商业）
+      不得将素材用于任何商业用途。
+
+  NoDerivatives（禁止演绎）
+      素材必须原样引用。不得修改、裁剪、重新压缩、抠图、拼接成精灵图、
+      调整色调，或以其他方式制作衍生作品。
+
+  ⚠ 因此本项目：
+      - scripts/sync-assets.mjs 只做文件复制，不做任何图像或音频处理。
+      - public/assets/ 不入版本库，由使用者本地生成。
+      - 若本项目的任何部分被用于商业用途，必须替换掉全部上述素材。
+
+代码部分（src/ 下的全部源码）为本项目独立编写。其中的规则、卡牌与技能
+设计参照 QSanguosha（GPLv3）与三国杀官方规则。
+
+三国杀是游卡桌游的商标与版权作品。本项目为非商业的个人学习项目，
+与游卡桌游、QSanguosha 项目均无关联，未获其授权或背书。

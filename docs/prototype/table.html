@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三国杀 · 8 人身份局牌桌原型</title>
+<style>
+  /* ══ 尺寸全部取自参照仓库 QSanguosha，再统一 ×0.8 作设计画布 ══
+     座位分配   src/ui/roomscene.cpp:883-930   regularSeatIndex / 区域注释图
+     对手牌     skins/defaultSkin.layout.json  photo.normalWidth/Height = 157×181
+     座位间距   room.photoHDistance / photoVDistance = 32
+     手牌卡     common.cardNormalWidth/Height = 93×130
+     看板       dashboard.normalHeight = 150
+     体力勾玉   dashboard.magatamaSize = 23×23
+     判定区图标 dashboard.delayedTrickFirstRegion = 28×28, step 28
+     装备名称条 dashboard.equipImageArea = 145×22
+     阶段条     dashboard.phaseArea = bottomRight, offset [-100,0], 209×20
+     技能按钮   skillButton.height = 26, width = [120,58,45]（1/2/3 个技能三档）
+     托盘按钮   dashboard.buttonSetSize = 106×150；roomscene.cpp:657 用 QSanButton("platter",…)
+     日志列宽   room.infoPlaneWidthPercentage = 0.2（场景宽的两成）
+     侧边座位   aligns[5]/[6] = AlignVCenter → 竖直居中
+     ×0.8 后即下面这些数：方块 126×145、间距 26、手牌 74×104、看板 120、勾玉 18、
+     判定 22、装备条 116×18、阶段条 167×16、技能钮 47×21、托盘 85×120 */
+  :root {
+    --bg:#14100d; --panel:#1e1913; --panel2:#272019; --line:#3a2f23;
+    --ink:#e8ddcd; --dim:#9b8b76; --accent:#c8a45c; --warn:#c2453a;
+    --ok:#4a8f57; --self:#2b2419;
+    --tile-w:126px; --tile-h:145px;     /* photo 157×181 ×0.8 */
+    --seat-gap:26px;                    /* photoHDistance/VDistance 32 ×0.8 */
+    --card-w:74px;  --card-h:104px;     /* card 93×130 ×0.8 */
+    --dash-h:120px;                     /* dashboard.normalHeight 150 ×0.8 */
+    --design-w:1280px; --design-h:785px;
+    --log-w:256px;                      /* = 1280 × infoPlaneWidthPercentage 0.2 */
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:#0a0806; color:var(--ink); overflow:hidden;
+         position:relative; width:100vw; height:100vh;
+         font:13px/1.4 "Microsoft YaHei",simhei,sans-serif; }
+  /* 固定逻辑画布，JS 按视口等比缩放居中。
+     等比缩放不改变元素间重叠关系——缩放前验 0 重叠，任何视口都成立。 */
+  .stage { position:absolute; top:0; left:0; width:var(--design-w); height:var(--design-h);
+           transform-origin:top left; background:var(--bg); display:flex; flex-direction:column; }
+
+  .proto { display:flex; align-items:center; gap:7px; padding:5px 12px; flex:0 0 auto;
+           background:#0f0c09; border-bottom:1px solid var(--line); }
+  .proto b { color:var(--accent); font-weight:600; }
+  .proto button { background:var(--panel2); color:var(--ink); border:1px solid var(--line);
+                  padding:4px 10px; border-radius:3px; cursor:pointer; font-size:12.5px; }
+  .proto button.on { background:var(--accent); color:#1a1409; border-color:var(--accent); font-weight:600; }
+  .proto .hint { color:var(--dim); font-size:11px; }
+
+  main { flex:1 1 auto; min-height:0; display:grid;
+         grid-template-columns:1fr var(--log-w); gap:10px; padding:10px 14px 14px; }
+
+  .table { display:flex; flex-direction:column; gap:6px; min-height:0; }
+  .row-top { display:flex; justify-content:center; gap:var(--seat-gap); flex:0 0 auto; }
+  .band { flex:0 0 auto; display:grid;
+          grid-template-columns:var(--tile-w) 1fr var(--tile-w); gap:18px; }
+  /* 侧边两列竖直居中（官方 aligns[5]/[6] = AlignVCenter） */
+  .side { display:flex; flex-direction:column; justify-content:center;
+          align-items:center; gap:var(--seat-gap); }
+  .center { display:flex; flex-direction:column; align-items:center; justify-content:center;
+            gap:14px; min-width:0; }
+
+  /* ── 对手牌（photo 126×145） ── */
+  .tile { position:relative; width:var(--tile-w); flex:0 0 auto; }
+  .tile .art { position:relative; width:var(--tile-w); height:var(--tile-h); border-radius:3px;
+               background:#0d0a07 center top / cover no-repeat; border:1px solid #4a3c2b;
+               overflow:hidden; }
+  .tile .art::after { content:""; position:absolute; inset:auto 0 0 0; height:50px;
+                      background:linear-gradient(transparent, rgba(0,0,0,.82)); }
+  .tile .k { position:absolute; top:2px; left:2px; width:22px; height:22px; z-index:2; }
+  .tile .role { position:absolute; top:1px; right:1px; width:22px; height:23px; z-index:2; }
+  .tile .hp { position:absolute; right:2px; top:26px; z-index:2;
+              display:flex; flex-direction:column; gap:1px; }
+  .tile .hp img { width:18px; height:18px; }        /* magatamaSize 23 ×0.8 */
+  .tile .judge { position:absolute; left:2px; top:26px; z-index:2;
+                 display:flex; flex-direction:column; gap:1px; }
+  .tile .judge img { width:22px; height:22px; }     /* delayedTrick 28 ×0.8 */
+  .tile .handnum { position:absolute; left:-3px; bottom:5px; z-index:3; display:flex; align-items:center; }
+  .tile .handnum img { width:30px; height:18px; }
+  .tile .handnum span { position:absolute; left:0; width:28px; text-align:center;
+                        font-size:11px; font-weight:700; color:#1a1409; }
+  .tile .equips { position:absolute; left:32px; right:20px; bottom:5px; z-index:2;
+                  display:flex; flex-direction:column; gap:1px; }
+  .tile .equips img { width:100%; height:18px; object-fit:fill; }  /* equipImageArea 145×22 ×0.8 */
+  .tile .nm { margin-top:12px; font-size:12px; text-align:center; color:var(--ink);
+              white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile .frame { position:absolute; left:-12px; top:-12px; z-index:5;
+                 width:150px; height:169px;                          /* frame 187×211 ×0.8 */
+                 background-position:center; background-size:100% 100%; background-repeat:no-repeat;
+                 pointer-events:none; display:none; }
+  .tile[data-frame="playing"] .frame   { display:block; background-image:url(./assets/frame/playing.png); }
+  .tile[data-frame="responding"] .frame{ display:block; background-image:url(./assets/frame/responding.png); }
+  .tile[data-frame="sos"] .frame       { display:block; background-image:url(./assets/frame/sos.png); }
+  .tile.selectable .art { cursor:crosshair; border-color:var(--ok); box-shadow:0 0 0 2px var(--ok); }
+  .tile.targeted .art { border-color:var(--warn); box-shadow:0 0 0 2px var(--warn); }
+  .tile.targeted::after { content:"目标"; position:absolute; top:-9px; right:6px; z-index:6;
+                          background:var(--warn); color:#fff; font-size:10.5px; padding:0 5px;
+                          border-radius:7px; }
+  .tile.dim { opacity:.45; }
+  .tile.dim .art::before { content:"阵亡"; position:absolute; inset:22% 0 auto 0; text-align:center;
+                           color:var(--warn); font-size:13px; font-weight:700; z-index:3; }
+
+  /* ── 中央 ── */
+  .piles { display:flex; gap:22px; align-items:flex-end; }
+  .pile { text-align:center; color:var(--dim); font-size:11px; }
+  .pile .back { width:66px; height:92px; background:url(./assets/system/card-back.png) center/contain no-repeat; }
+  .pile .discard { width:66px; height:92px; background:url(./assets/system/card-back.png) center/contain no-repeat;
+                   filter:brightness(.5) sepia(.5); }
+  .pile b { color:var(--ink); font-size:12px; }
+  .playzone { display:flex; gap:6px; align-items:flex-end; min-height:92px; }
+  .playzone .played { width:66px; height:92px; background-size:contain; background-repeat:no-repeat;
+                      background-position:center; }
+  .playzone .lbl { color:var(--dim); font-size:11px; align-self:center; }
+  .prompt { font-size:16px; text-align:center; min-height:22px; }
+  .prompt b { color:var(--accent); }
+  .countdown { display:inline-block; margin-left:8px; color:var(--warn); font-weight:600; }
+
+  /* ── 看板（dashboard 120 高）：武将卡 | 信息 | 官方托盘 ── */
+  /* 信息条：官方把判定区放在看板之上（delayedTrickFirstRegion y=-11），
+     这里把体力/装备/判定/技能/手牌数整条压在看板上方一行 */
+  .infobar { flex:0 0 auto; display:flex; align-items:center; gap:9px; flex-wrap:nowrap;
+             background:var(--panel); border:1px solid var(--line); border-radius:4px;
+             padding:4px 8px; min-height:40px; }
+  /* 信息条子项一律不压缩、不换行——否则「体力」「装备」「判定」的标签会断成竖排两字 */
+  .infobar > * { flex:0 0 auto; }
+  .infobar .tag { white-space:nowrap; }
+  /* 看板：官方 dashboard.cpp:958 手牌在看板横条内、武将卡右侧
+     （leftWidth=164、y = normalHeight - cardHeight - 3） */
+  .selfbar { position:relative; flex:0 0 auto; height:var(--dash-h);
+             display:grid; grid-template-columns:131px 1fr 85px; gap:10px;
+             background:var(--self); border:1px solid var(--line); border-radius:4px; padding:6px; }
+  .selfbar .handcol { display:flex; flex-direction:column; justify-content:center; min-width:0; }
+  .selfbar.sos { border-color:var(--warn); box-shadow:0 0 0 1px var(--warn) inset; }
+  .selfbar.acting { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok) inset; }
+  .selfbar.responding { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .selfbar .gcard { width:131px; height:108px; border-radius:3px;
+                    background:#0d0a07 center top/cover no-repeat; border:1px solid #4a3c2b; }
+  .infobar .info { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .infobar .line { display:flex; align-items:center; gap:7px; min-height:19px; }
+  .infobar .hp { display:flex; gap:2px; }
+  .infobar .hp img { width:18px; height:18px; }
+  .infobar .slot { display:flex; flex-direction:column; align-items:center; }
+  .infobar .slot img { width:86px; height:18px; object-fit:fill; }
+  .infobar .slot .empty { width:86px; height:18px; border:1px dashed var(--line); border-radius:2px; }
+  .infobar .slot span { font-size:9.5px; color:var(--dim); }
+  .infobar .tag, .selfbar .tag { font-size:11.5px; color:var(--dim); }
+  .infobar .bg-card { display:flex; gap:4px; }
+  .infobar .bg-card img { width:22px; height:30px; }
+  /* 技能按钮：官方 skillButton 59×26（两个技能档）×0.8，四类 assets 取 array */
+  .skillbtn { width:47px; height:21px; border:0; padding:0; cursor:pointer;
+              background:url(./assets/skill/array/2-normal.png) center/100% 100% no-repeat;
+              color:#f6ecd8; font:11px/21px "Microsoft YaHei",simhei,sans-serif; text-align:center; }
+  .skillbtn:hover { background-image:url(./assets/skill/array/2-hover.png); }
+  .skillbtn.locked { background-image:url(./assets/skill/compulsory/2-normal.png); }
+  /* 阶段条：官方 phaseArea 锚看板右下，offset x=-100 → 放在托盘左侧 */
+  .selfbar .phase { position:absolute; right:100px; bottom:6px; height:16px; }
+  /* 托盘：官方 buttonSetSize 106×150 ×0.8 */
+  .platter { position:relative; width:85px; height:120px;
+             background:url(./assets/platter/bg.png) center/100% 100% no-repeat; }
+  .pb { position:absolute; border:0; padding:0; background-color:transparent; cursor:pointer;
+        background-repeat:no-repeat; background-position:center; background-size:100% 100%; }
+  .pb:disabled { cursor:not-allowed; }
+  .pb.confirm { left:3px; top:5px; width:56px; height:56px;
+                background-image:url(./assets/platter/confirm/normal.png); }
+  .pb.confirm:hover:enabled  { background-image:url(./assets/platter/confirm/hover.png); }
+  .pb.confirm:active:enabled { background-image:url(./assets/platter/confirm/down.png); }
+  .pb.confirm:disabled       { background-image:url(./assets/platter/confirm/disabled.png); }
+  .pb.cancel  { left:3px; top:62px; width:56px; height:55px;
+                background-image:url(./assets/platter/cancel/normal.png); }
+  .pb.cancel:hover:enabled   { background-image:url(./assets/platter/cancel/hover.png); }
+  .pb.cancel:active:enabled  { background-image:url(./assets/platter/cancel/down.png); }
+  .pb.cancel:disabled        { background-image:url(./assets/platter/cancel/disabled.png); }
+  .pb.discard { left:59px; top:30px; width:28px; height:60px;
+                background-image:url(./assets/platter/discard/normal.png); }
+  .pb.discard:hover:enabled  { background-image:url(./assets/platter/discard/hover.png); }
+  .pb.discard:active:enabled { background-image:url(./assets/platter/discard/down.png); }
+  .pb.discard:disabled       { background-image:url(./assets/platter/discard/disabled.png); }
+
+  /* ── 手牌 ── */
+  .handhdr { display:flex; align-items:center; gap:12px; }
+  .handhdr .t { color:var(--dim); font-size:11.5px; }
+  .hand { display:flex; gap:6px; min-height:var(--card-h); align-items:center;
+          flex-wrap:nowrap; overflow-x:auto; }
+  .hand .c { width:var(--card-w); height:var(--card-h); border-radius:4px; cursor:pointer;
+             flex:0 0 auto; background-size:contain; background-repeat:no-repeat;
+             background-position:center; border:2px solid transparent;
+             transition:transform .12s ease, box-shadow .12s ease; }
+  .hand .c.selectable:hover { transform:translateY(-8px); }
+  .hand .c.selected { transform:translateY(-13px); box-shadow:0 0 0 2px var(--accent); border-color:var(--accent); }
+  .hand .c.blocked { filter:grayscale(.85) brightness(.55); cursor:not-allowed; }
+
+  aside.log { background:var(--panel); border:1px solid var(--line); border-radius:4px;
+              padding:9px; min-height:0; overflow-y:auto; }
+  aside.log h3 { margin:0 0 6px; font-size:12.5px; color:var(--dim); font-weight:600; }
+  aside.log div { font-size:12px; color:var(--dim); padding:2px 0; border-bottom:1px solid #241d16; }
+  aside.log div.turn { color:var(--accent); }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+
+<div class="proto">
+  <b>原型状态：</b>
+  <button data-state="play" class="on">出牌阶段</button>
+  <button data-state="jink">求闪（响应）</button>
+  <button data-state="peach">濒死求桃</button>
+  <button data-state="nullify">无懈可击询问</button>
+  <button data-state="discard">弃牌阶段</button>
+  <span class="hint">← 座位按官方分配（左 2 / 上 3 / 右 2）；按钮用官方 platter 素材；阶段条在看板右下</span>
+</div>
+
+<main>
+  <div class="table">
+    <div class="row-top" id="rowTop"></div>
+    <div class="band">
+      <div class="side" id="sideLeft"></div>
+      <div class="center">
+        <div class="piles">
+          <div class="pile"><div class="back"></div><b>牌堆 87</b></div>
+          <div class="playzone" id="playzone"><span class="lbl">出牌区</span></div>
+          <div class="pile"><div class="discard"></div><b>弃牌 6</b></div>
+        </div>
+        <div class="prompt" id="prompt"></div>
+      </div>
+      <div class="side" id="sideRight"></div>
+    </div>
+
+    <div class="infobar">
+      <span class="tag">体力</span><span class="hp" id="selfHp"></span>
+      <span class="tag" id="selfHpTxt"></span>
+      <span class="tag" id="selfState" style="color:var(--ok)">你的回合</span>
+      <span class="tag">｜装备</span>
+      <span id="selfEquips" style="display:flex;gap:4px"></span>
+      <span class="tag">｜判定</span><span class="bg-card" id="selfJudge"></span>
+      <span style="flex:1"></span>
+      <span class="t" id="selInfo" style="color:var(--dim);font-size:11.5px"></span>
+      <button class="skillbtn" title="奸雄">奸雄</button>
+      <button class="skillbtn locked" title="护驾（主公技）">护驾</button>
+    </div>
+
+    <div class="selfbar" id="selfbar">
+      <div class="gcard" style="background-image:url(./assets/general/caocao.jpg)"></div>
+      <div class="handcol">
+        <div class="handhdr">
+          <span class="t">手牌 <span id="handCount"></span></span>
+        </div>
+        <div class="hand" id="hand"></div>
+      </div>
+      <div class="platter">
+        <button id="btnOk" class="pb confirm" title="确定（出牌）"></button>
+        <button id="btnCancel" class="pb cancel" title="取消选择"></button>
+        <button id="btnEndTurn" class="pb discard" title="放弃 / 结束出牌阶段"></button>
+      </div>
+      <img class="phase" id="phaseImg" src="./assets/phase/play.png" alt="阶段">
+    </div>
+
+  </div>
+
+  <aside class="log" id="log"><h3>日志</h3></aside>
+</main>
+</div><!-- /stage -->
+
+<script>
+// ── 对手数据（占位）。座位分配照官方 regularSeatIndex[7] = {5,5,1,1,1,6,6} ──
+const OPPONENTS = [
+  { seat:1, side:'left',  name:'关羽',   k:'shu', art:'guanyu',    hp:3, maxHp:4, hand:3,
+    equips:['QinggangSword'], judge:[] },
+  { seat:2, side:'left',  name:'张角',   k:'qun', art:'zhangjiao', hp:2, maxHp:3, hand:2,
+    equips:[], judge:['lightning'] },
+  { seat:3, side:'top',   name:'孙权',   k:'wu',  art:'sunquan',   hp:4, maxHp:4, hand:5,
+    equips:['KylinBow'], judge:[] },
+  { seat:4, side:'top',   name:'司马懿', k:'wei', art:'simayi',    hp:4, maxHp:4, hand:4,
+    equips:['Crossbow'], judge:['indulgence'] },
+  { seat:5, side:'top',   name:'周瑜',   k:'wu',  art:'zhouyu',    hp:3, maxHp:3, hand:3,
+    equips:[], judge:[] },
+  { seat:6, side:'right', name:'刘备',   k:'shu', art:'liubei',    hp:2, maxHp:4, hand:4,
+    equips:['EightDiagram'], judge:[] },
+  { seat:7, side:'right', name:'吕布',   k:'qun', art:'lvbu',      hp:0, maxHp:4, hand:0,
+    equips:[], judge:[], dead:true },
+];
+
+const SELF = {
+  name:'曹操', hp:3, maxHp:4,
+  equips:['Crossbow'],
+  judge:['lightning'],
+  hand:['slash','jink','peach','duel','nullification','Crossbow','JueYing'],
+};
+
+const STATES = {
+  play:    { id:'play', phase:'play', prompt:'请选择一张牌使用',
+             usable:['slash','duel','Crossbow','indulgence','ex_nihilo'],
+             pickTarget:true, min:0, selfCls:'acting', selfLabel:'你的回合' },
+  jink:    { id:'jink', phase:'play', prompt:'司马懿 对你使用了【杀】——请打出一张<b>【闪】</b>',
+             usable:['jink'], pickTarget:false, min:0, timer:15,
+             frame:{seat:4, name:'playing'}, selfCls:'responding', selfLabel:'需要你响应' },
+  peach:   { id:'peach', phase:'start', prompt:'你处于<b>濒死</b>状态——请使用一张<b>【桃】</b>',
+             usable:['peach'], pickTarget:false, min:0, timer:20,
+             selfCls:'sos', selfLabel:'濒死' },
+  nullify: { id:'nullify', phase:'play', prompt:'司马懿 对孙权使用【过河拆桥】——是否使用<b>【无懈可击】</b>？',
+             usable:['nullification'], pickTarget:false, min:0, timer:12,
+             frame:{seat:4, name:'playing'}, selfCls:'', selfLabel:'可响应' },
+  discard: { id:'discard', phase:'discard', prompt:'请弃置 <b>2</b> 张牌（手牌 7，体力上限 4）',
+             usable:'ALL', pickTarget:false, min:2, selfCls:'acting', selfLabel:'弃牌阶段' },
+};
+
+const $ = (s) => document.querySelector(s);
+const sel = { cards:new Set(), targets:new Set() };
+let state = STATES.play;
+
+function hpPips(el, hp, maxHp, vertical) {
+  el.innerHTML = '';
+  el.style.flexDirection = vertical ? 'column' : 'row';
+  for (let i = 0; i < maxHp; i++) {
+    const img = document.createElement('img');
+    img.src = i < hp ? './assets/hp/1.png' : './assets/hp/0.png';
+    el.appendChild(img);
+  }
+}
+
+function tileHTML(o) {
+  const equips = o.equips.map(e => `<img src="./assets/equip/${e}.png" alt="${e}">`).join('');
+  const judge  = o.judge.map(j => `<img src="./assets/card/${j}.png" alt="${j}">`).join('');
+  const cls = ['tile'];
+  if (o.dead) cls.push('dim');
+  const picking = state.pickTarget && sel.cards.size >= 1;
+  if (picking && !o.dead) cls.push(sel.targets.has(o.seat) ? 'targeted' : 'selectable');
+  const frame = (state.frame && state.frame.seat === o.seat) ? state.frame.name : '';
+  return `<div class="${cls.join(' ')}" data-seat="${o.seat}" ${frame ? `data-frame="${frame}"` : ''}>
+    <div class="art" style="background-image:url(./assets/full/${o.art}.png)">
+      <img class="k" src="./assets/kingdom/${o.k}.png" alt="">
+      <img class="role" src="./assets/role/unknown.png" alt="">
+      <div class="hp"></div>
+      <div class="judge">${judge}</div>
+      <div class="handnum"><img src="./assets/handcard/${o.k}.png" alt=""><span>${o.hand}</span></div>
+      <div class="equips">${equips}</div>
+    </div>
+    <div class="frame"></div>
+    <div class="nm">${o.name}</div>
+  </div>`;
+}
+
+function renderBoard() {
+  $('#rowTop').innerHTML    = OPPONENTS.filter(o => o.side === 'top').map(tileHTML).join('');
+  $('#sideLeft').innerHTML  = OPPONENTS.filter(o => o.side === 'left').map(tileHTML).join('');
+  $('#sideRight').innerHTML = OPPONENTS.filter(o => o.side === 'right').map(tileHTML).join('');
+  for (const o of OPPONENTS) {
+    const el = document.querySelector(`.tile[data-seat="${o.seat}"]`);
+    if (el) hpPips(el.querySelector('.hp'), o.hp, o.maxHp, true);
+  }
+  document.querySelectorAll('.tile').forEach(el => {
+    el.onclick = () => {
+      const o = OPPONENTS.find(x => x.seat === Number(el.dataset.seat));
+      if (!o || o.dead) return;
+      if (!(state.pickTarget && sel.cards.size >= 1)) return;
+      sel.targets.has(o.seat) ? sel.targets.delete(o.seat) : sel.targets.add(o.seat);
+      log(`选择目标：${o.name}`);
+      render();
+    };
+  });
+}
+
+function renderSelf() {
+  hpPips($('#selfHp'), SELF.hp, SELF.maxHp, false);
+  $('#selfHpTxt').textContent = `${SELF.hp} / ${SELF.maxHp}`;
+
+  const slots = [['weapon','武器'], ['armor','防具'], ['+1','+1 马'], ['-1','-1 马']];
+  $('#selfEquips').innerHTML = '<span class="tag">装备</span>';
+  const wrapAll = document.createElement('div');
+  wrapAll.style.display = 'flex'; wrapAll.style.gap = '4px';
+  for (const [key, label] of slots) {
+    const has = key === 'weapon' && SELF.equips[0];
+    const w = document.createElement('div'); w.className = 'slot';
+    const box = document.createElement(has ? 'img' : 'div');
+    if (has) box.src = `./assets/equip/${SELF.equips[0]}.png`;
+    else box.className = 'empty';
+    w.append(box, Object.assign(document.createElement('span'), {textContent:label}));
+    wrapAll.appendChild(w);
+  }
+  $('#selfEquips').appendChild(wrapAll);
+
+  $('#selfJudge').innerHTML = SELF.judge
+    .map(n => `<img src="./assets/card/${n}.png" alt="${n}">`).join('');
+
+  const sb = $('#selfbar');
+  sb.className = 'selfbar' + (state.selfCls ? ' ' + state.selfCls : '');
+  $('#selfState').textContent = state.selfLabel;
+  $('#selfState').style.color = (state.selfCls === 'sos') ? 'var(--warn)'
+    : (state.selfCls === 'responding') ? 'var(--accent)' : 'var(--ok)';
+
+  $('#hand').innerHTML = '';
+  $('#handCount').textContent = SELF.hand.length;
+  SELF.hand.forEach((name, i) => {
+    const usable = state.usable === 'ALL' || state.usable.includes(name);
+    const el = document.createElement('div');
+    el.className = 'c' + (usable ? ' selectable' : ' blocked') + (sel.cards.has(i) ? ' selected' : '');
+    el.style.backgroundImage = `url(./assets/card/${name}.png)`;
+    el.onclick = () => {
+      if (!usable) return;
+      sel.cards.has(i) ? sel.cards.delete(i) : sel.cards.add(i);
+      if (!state.pickTarget) sel.targets.clear();
+      render();
+    };
+    $('#hand').appendChild(el);
+  });
+  $('#selInfo').textContent = sel.cards.size
+    ? `已选 ${sel.cards.size} 张` + (sel.targets.size ? ` · 目标 ${sel.targets.size}` : '') : '';
+}
+
+function renderPrompt() {
+  $('#phaseImg').src = `./assets/phase/${state.phase}.png`;
+  $('#prompt').innerHTML = state.prompt
+    + (state.timer ? `<span class="countdown">${state.timer}s</span>` : '');
+}
+
+function renderActions() {
+  const n = sel.cards.size;
+  $('#btnOk').disabled = !(n >= Math.max(state.min, 1) || (state.pickTarget && n >= 1 && sel.targets.size >= 1));
+  $('#btnCancel').disabled = n === 0 && sel.targets.size === 0;
+  $('#btnEndTurn').disabled = false;
+}
+
+function render() { renderPrompt(); renderBoard(); renderSelf(); renderActions(); }
+
+$('#btnCancel').onclick = () => { sel.cards.clear(); sel.targets.clear(); render(); };
+$('#btnOk').onclick = () => {
+  const names = [...sel.cards].map(i => SELF.hand[i]);
+  const tg = [...sel.targets].map(i => OPPONENTS.find(o => o.seat === i).name);
+  log(`曹操 使用 ${names.join('、')}${tg.length ? ' → ' + tg.join('、') : ''}`);
+  showPlayed(names);
+  sel.cards.clear(); sel.targets.clear(); render();
+};
+$('#btnEndTurn').onclick = () => log('曹操 结束出牌阶段');
+
+function showPlayed(names) {
+  const z = $('#playzone');
+  z.innerHTML = '<span class="lbl">出牌区</span>';
+  for (const n of names) {
+    const d = document.createElement('div');
+    d.className = 'played';
+    d.style.backgroundImage = `url(./assets/card/${n}.png)`;
+    z.appendChild(d);
+  }
+}
+
+function log(text) {
+  const el = document.createElement('div');
+  el.textContent = text;
+  if (/回合|阶段/.test(text)) el.className = 'turn';
+  $('#log').appendChild(el);
+  $('#log').scrollTop = $('#log').scrollHeight;
+}
+
+document.querySelectorAll('.proto button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.proto button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    state = STATES[b.dataset.state];
+    sel.cards.clear(); sel.targets.clear();
+    log(`—— 切换到「${b.textContent}」——`);
+    render();
+  };
+});
+
+// ── 整体缩放置配：固定逻辑画布等比缩放到视口并居中 ──
+function fitStage() {
+  const st = document.getElementById('stage');
+  const dw = parseFloat(getComputedStyle(st).width);
+  const dh = parseFloat(getComputedStyle(st).height);
+  const s = Math.min(innerWidth / dw, innerHeight / dh);
+  st.style.transform = `scale(${s})`;
+  st.style.left = Math.max(0, (innerWidth - dw * s) / 2) + 'px';
+  st.style.top = Math.max(0, (innerHeight - dh * s) / 2) + 'px';
+  window.__fitScale = s;
+}
+addEventListener('resize', fitStage);
+fitStage();
+
+log('游戏开始：8 人身份局，你是主公');
+log('第 3 回合：曹操');
+
+const wanted = new URLSearchParams(location.search).get('state');
+if (wanted && STATES[wanted]) {
+  state = STATES[wanted];
+  document.querySelectorAll('.proto button').forEach(x =>
+    x.classList.toggle('on', x.dataset.state === wanted));
+  log(`—— 切换到「${document.querySelector('.proto button.on').textContent}」——`);
+}
+render();
+
+// ── 重叠自检：?debug=overlap ──
+if (new URLSearchParams(location.search).get('debug') === 'overlap') {
+  const SEL = '.tile .art,.tile .nm,.tile .handnum,.tile .judge,.tile .equips,.tile .hp,' +
+              '.tile .k,.tile .role,.tile .frame,.selfbar .gcard,.selfbar .line,.selfbar .hp img,' +
+              '.selfbar .slot,.selfbar .slot img,.selfbar .slot span,.selfbar .tag,.selfbar .phase,' +
+              '.skillbtn,.pile,.playzone,.prompt,.hand .c,.handhdr .t,.pb,aside.log';
+  const els = [...document.querySelectorAll(SEL)].filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(el).display !== 'none';
+  });
+  const tag = (el) => {
+    const id = el.id ? '#' + el.id : '';
+    const cls = el.className && typeof el.className === 'string'
+      ? '.' + el.className.trim().split(/\s+/).join('.') : '';
+    const txt = (el.textContent || '').trim().slice(0, 8);
+    return el.tagName.toLowerCase() + id + cls + (txt ? `“${txt}”` : '');
+  };
+  const bad = [];
+  for (let i = 0; i < els.length; i++) {
+    for (let j = i + 1; j < els.length; j++) {
+      const a = els[i], b = els[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      const sameTile = a.closest('.tile') && a.closest('.tile') === b.closest('.tile');
+      if (sameTile && (a.classList.contains('frame') || b.classList.contains('frame'))) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+      const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+      if (w > 2 && h > 2) bad.push(`${tag(a)}  ∩  ${tag(b)}  = ${w.toFixed(0)}×${h.toFixed(0)}px`);
+    }
+  }
+  const H = (s) => { const e = document.querySelector(s);
+    return e ? Math.round(e.getBoundingClientRect().height / (window.__fitScale || 1)) + 'px' : '—'; };
+  const rows = ['.row-top', '.band', '.infobar', '.selfbar']
+    .map(s => `${s}=${H(s)}`).join('  ');
+  const box = document.createElement('pre');
+  box.id = 'overlapReport';
+  box.textContent = `视口 ${innerWidth}×${innerHeight} ｜ 元素数 ${els.length} ｜ 重叠 ${bad.length} 处\n` +
+    `各段高度(逻辑px): ${rows}\n` + (bad.slice(0, 40).join('\n') || '（无）');
+  document.body.prepend(box);
+}
+
+// ── 交互自检：?debug=interaction ──
+if (new URLSearchParams(location.search).get('debug') === 'interaction') {
+  const out = [];
+  const btnOk = $('#btnOk'), btnCancel = $('#btnCancel');
+  const cardCount = () => document.querySelectorAll('.hand .c.selectable').length;
+  const tileCount = () => document.querySelectorAll('.tile.selectable').length;
+  out.push(`① 初始      可选牌 ${cardCount()} 张 ｜ 确定 disabled=${btnOk.disabled}`);
+  document.querySelector('.hand .c.selectable')?.click();
+  out.push(`② 选一张牌  已选 ${sel.cards.size} ｜ 可点目标 ${tileCount()} 个 ｜ 确定 disabled=${btnOk.disabled}`);
+  document.querySelector('.tile.selectable')?.click();
+  out.push(`③ 选目标    已选牌 ${sel.cards.size} ｜ 目标 ${sel.targets.size} ｜ 确定 disabled=${btnOk.disabled} ｜ 取消 disabled=${btnCancel.disabled}`);
+  out.push(`④ 画布适配  ${(() => {
+    const st = document.getElementById('stage').getBoundingClientRect();
+    const act = btnOk.getBoundingClientRect();
+    const ok = st.height <= innerHeight + 1 && st.width <= innerWidth + 1 && act.bottom <= innerHeight + 1;
+    return `缩放=${(window.__fitScale || 1).toFixed(3)} 画布=${st.width.toFixed(0)}×${st.height.toFixed(0)} ` +
+      `视口=${innerWidth}×${innerHeight} 确定钮底=${act.bottom.toFixed(0)} → ` + (ok ? '完整可见' : '★被裁');
+  })()}`);
+  btnOk.click();
+  out.push(`⑤ 点确定    出牌区 ${document.querySelectorAll('#playzone .played').length} 张 ｜ ` +
+           `已选清空=${sel.cards.size === 0 && sel.targets.size === 0} ｜ 日志 ${document.querySelectorAll('#log div').length} 行`);
+  const pre = document.createElement('pre');
+  pre.id = 'interactionReport';
+  pre.textContent = out.join('\n');
+  document.body.prepend(pre);
+}
+</script>
+</body>
+</html>

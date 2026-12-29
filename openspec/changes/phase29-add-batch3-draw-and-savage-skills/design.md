@@ -1,0 +1,25 @@
+# Design（旧经典 Chibi 2011）
+
+## 突袭
+PhaseStart(Draw) 若张辽存活且存在有手牌其他角色 → 可选；同意后 `Room.askForPlayersChosen(owner,candidates,{min:1,max:2,reason:'tuxi'})` 新询问 `PlayersChosenAsked`（Agent 可选方法，缺省 Room 用 askForPlayerChosen 顺序回退）。候选仅其他存活有手牌；返回 null=取消回退正常摸牌；返回数量必须1–2、不重复、在候选中，否则抛错。同意则放弃摸牌（PhaseStart返回true跳过 proceedPhase），按每人 `room.rng.pick(target.hand)` 暗抽获取一张入手（obtainCard GetCard skillName tuxi）；SkillUsed detail targets handBefore/After 不含牌名，暗牌由既有 CardsObtained 脱敏。HumanAgent 超时托管选前 min 名；Web main 支持座位多选切换（selectable/targeted、确定 min–max、取消 null），中文横幅。AI 选非友方手牌最多至多2名（不足 min 补友方）。
+
+## 神速
+PhaseChanging：到 Judge/Play 时若 `owner.skippedPhases.has(change.to)`（该阶段已被 marker 跳过，如乐不思蜀判定失败真实 skipPhase(Play)）则早退，不询问、不发动、不扣成本、不留 pendingSkip/used 残留（r2）。到 Judge 且未用选项1、合法目标存在、Judge 未被跳过 → ask shensu {option:1,targets} → 选目标（askForPlayerChosen shensu）→ 设置 used1、pendingSkip=Judge、owner.skipPhase(Draw) → notify SkillUsed → useCard 虚拟【杀】。返回 true 触发 PhaseSkipping，技能确认并清 pendingSkip，日志跳过 Judge；下一阶段 Draw 由 marker 硬跳过；随后 Play 未被跳过时选项②仍可同回合发动（used=[1,2]）。到 Play 且未被 marker 跳过、未用选项2、手牌/装备区有装备牌且合法目标存在 → ask {option:2,targets,equipCount} → 选目标 → askForDiscard count1 candidates=手牌装备牌+装备区装备牌 → discardCards 真实弃置（装备区离区/触发移动事件）→ used2、pendingSkip=Play、notify、useCard 虚拟杀 → 返回 true 跳过 Play。虚拟杀 `createVirtualCard('slash',Basic,[])`、ignoreDistance=true、CardUseReason.ResponseUse（不写主动用杀史、不占 slashCount，也不受距离）；Player.canSlash 读 card.ignoreDistance；card-use 对 isVirtualCard 且 ids 为空视同在场逐目标结算。AI 按体力、可击杀与可弃装备数（含手牌装备）决策（r2：hp3 时 equipCount=1 且装备区空也会选②）。日志中文；本人/他人横幅区分神速①（跳过判定与摸牌）与神速②（弃置装备牌并跳过出牌阶段）。TurnStart 重置两项。
+
+## 享乐
+**r2 最终（以此为准）**：享乐锁定技挂 `Event.CardEffected` priority10（target===slash.from、slash.to===刘禅、from!==刘禅）；使用者基本手牌为空 → detail mode no-basic，`slash.nullified=true` 并 `return true` 截断，不问攻击者；否则 askForChoice(attacker,{skill:'xiangle',choices:['discard','giveUp'],data:{owner}})：discard → askForDiscard count1 candidates 基本手牌 → discardCards 真实弃置 → detail mode discard，杀继续后续；giveUp/invalid → nullified=true detail mode nullified。`settlement.ts` 在 CardEffected 触发后重检 nullified，为真不再继续。雌雄双股剑由 TargetChosen 迁至 CardEffected priority1（晚于享乐、先于防具）：nullified/无基本时不询问不摸不弃；支付时才触发。仁王盾、青釭剑等 SlashEffected 在 nullified 后不生效不写技能行。铁骑由 TargetChosen 迁至 SlashProceeding 且 `!slash.nullified` 才询问（不再提前写假命中）；烈弓同在 SlashProceeding，序为享乐先于烈弓/铁骑。AI 基本牌≥2时弃否则 giveUp（简单档）。交付初稿曾挂 SlashProceeding 且在雌雄/仁王盾之后，已废弃。
+
+## 完杀
+dying.ts enterDying 求桃第二趟：若存在存活且有 wansha 的 owner 且 room.currentPlayer===owner，则对 saver≠owner && !saver.dying 跳过询问（含任何桃来源/转化牌，因在 askForCard 之前）；owner 可救任何濒死，濒死者本人（dying=true）可自救。受限者不产生 CardDeclined 未出桃行；实际限制到他人时 notify SkillUsed wansha。非贾诩回合/贾诩阵亡不生效；贾诩为濒死者时其他非濒死角色不能救，仅贾诩自己可自救。
+
+## 祸首/巨象
+huoshou/juxiang 的 isProhibited：owner 对 objectName savage_assault 恒禁 → areaAttack isAvailable/onUse/目标校验均排除两人，自用不伤己，1v1无有效目标不入候选。savage_assault onUse 对非使用者存活祸首/巨象 notify SkillUsed detail mode immune。onEffect 未出杀造成伤害时：若存在存活 huoshou → source=huoshou（即使原使用者已死/原使用者非孟获；与 effect.from 不同则 notify SkillUsed mode source）；damage.from=source，后续 Damage/Damaged/反馈刚烈按孟获来源，日志来源显示孟获；无祸首时原逻辑。juxiang 监听 CardFinished（牌进弃牌堆之后），条件 use.card savagesault、use.from!==owner、owner存活、card仍在DiscardPile → notify SkillUsed card → obtainCard 从弃牌堆入手；自己用不获得；被无懈抵消仍完成弃牌→获得；若被奸雄等先移走 place 非弃牌→跳过。
+
+## 再起
+PhaseStart(Draw) 若存活且 maxHp>hp → 可选；同意则 X=maxHp-hp（不重算中途），`takeFromDrawPile(X)` 一次批量取牌（不足少取，复用 drawOne 洗回/随机）→ notify SkillUsed invoke {x,revealed} → notify CardsRevealed {cards,by,reason:'zaiqi'}（公开亮面）→ 红桃移弃牌堆并 recover(owner,hearts.length,'zaiqi')（封顶 maxHp）→ 其余逐张 obtainCard 入手 → notify SkillUsed result{x,revealed,hearts,recovered,gained}；日志两行按实际亮出 revealed 张数实报（含牌堆不足只亮1张、双堆空 revealed=0）。返回 true 放弃默认摸牌。拒绝返回 false 正常摸2；满血不询问；牌堆不足 X 不崩。AI 已受伤默认发动。**已知口径差异（B-03，低优先保留）**：批量一次取牌后处理花色 vs Chibi 逐张亮牌、红桃立即回复弃置并可能被后续抽牌洗回；牌堆+弃牌不足且红桃可洗回时本实现回复少于 Chibi 理论值（实测 hp2→3 vs 推演 3→4），记录为已知口径，不改逐张循环。
+
+## 英魂
+PhaseStart(Start) 孙坚存活、已受伤且存在其他存活 → askForSkillInvoke yinghun {x} → askForPlayerChosen(owner, others, 'yinghun') → X=lostHp。X===1 不问模式，按 dxt1 摸1弃1；X>1 askForChoice(owner,{skill:'yinghun',choices:['dxt1','d1tx'],data:{target,x}})：dxt1 目标摸X然后弃1；d1tx 目标摸1然后弃X。**r2**：摸后弃牌候选=`target.discardableCards()`（手牌+装备区牌），需弃张数=min(discardWanted, 候选总数)，不足全弃；>0 时 askForDiscard(count,candidates)+discardCards(skillName yinghun)真实离区（可触发枭姬）。SkillUsed 发 invoke(含 target,x,mode,drawCount,discardWanted) 与 result{x,mode,drawCount,discardCount}；选项/横幅/日志代入当前实际 X（不用字面 X）；`HumanAgent.askForChoice` 对英魂 X>1 超时默认 `d1tx`（享乐超时仍取首项 discard）。每回合仅 Start 一次。AI：X=1 纯敌方不发动、有友方只选友方；X>1 目标优先敌方手牌最多→d1tx，否则友方/其他→dxt1。
+
+## 多选 UI / 日志 / 兼容
+Notify.PlayersChosenAsked + Agent.askForPlayersChosen? + Room.askForPlayersChosen 校验；HumanAgent 实装超时取前 min；request narrow/askText 中文（突袭专用「请选择 1–2 名有手牌的其他角色（选好后点确定）」）；main chosenPlayers 状态、座位 selectable/targeted 切换、确定按 min–max、取消 null、present/onSettled 重置。names choiceLabel xiangle/yinghun；request choice 特判含两者；player-chosen shensu/yinghun 中文。log.ts 8技能中文行、zaiqi CardsRevealed公开牌面、tuxi不泄暗牌、神速虚拟杀日志经 CardUsed/CardResponded。Shensu log 不重复【杀】；Tuxi单人「随机获得」复数「各随机获得」。 **r2 UI**：`multiChoiceSelectable(candidates,chosen,max,seat)` 使已达 max 后仅已选可取消、未选座位置灰不可点，取消已选恢复其余可选；取消整次回退正常流程。
