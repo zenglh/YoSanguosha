@@ -102,7 +102,10 @@ export function forcedFallback(req: SelectCardsRequest): Card[] {
  *
  * `fallbackAfterMs > 0` 时是**超时托管**：超时按「放弃」处理（不出牌、不发动、
  * 弃最前面的牌），保证引擎不会因为 UI 卡住而永久挂起。参照仓库用
- * `OperationTimeout` 做同一件事。M0 默认不超时（只有 AI 参与）。
+ * `OperationTimeout` 做同一件事。每条询问都从开始起获得完整时长，下一次询问重新计满。
+ *
+ * phase44 起该参数来自开局设置（30/60/120 秒）；`0` 表示**不限时**：不启动任何
+ * 定时器、绝不自动提交或托管，一直等玩家手动确认/取消（旧局清理仍走 `dispose`）。
  */
 export class HumanAgent implements Agent {
   /** UI 订阅这个回调来显示「等你操作」的界面 */

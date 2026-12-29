@@ -11,6 +11,7 @@ import type {
   UseCardRequest,
 } from '../engine';
 import { instantSubmit } from './card-plans';
+import { UNLIMITED_LABEL, formatCountdown } from './setup';
 import type { BannerView } from './table';
 import { cardLabel, choiceLabel, generalName, patternLabel, phaseLabel, skillLabel, suitName } from './names';
 
@@ -141,8 +142,20 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 
 export { skillLabel, patternLabel };
 
-/** 人类答复的超时时间；与 `main.ts` 建 `HumanAgent` 用的是同一个数 */
+/** 人类答复的默认超时时间（30 秒）；实际时限可由开局设置配置为 30/60/120 秒或不限时 */
 export const HUMAN_TIMEOUT_MS = 30_000;
+
+/**
+ * 当前询问的倒计时展示属性（phase44）：有限时限给 CSS 进度条时长与「剩余 N 秒」文案；
+ * 不限时（timeoutMs <= 0）只给「不限时」文案，不给 countdownMs，因此没有会走的进度条。
+ */
+function timerProps(timeoutMs: number, remainingMs?: number): Pick<BannerView, 'countdownMs' | 'countdownLabel'> {
+  if (timeoutMs > 0) {
+    const remaining = remainingMs === undefined ? timeoutMs : Math.max(0, Math.min(timeoutMs, remainingMs));
+    return { countdownMs: timeoutMs, countdownLabel: formatCountdown(remaining) };
+  }
+  return { countdownLabel: UNLIMITED_LABEL };
+}
 
 /**
  * 「谁对谁」的一句话：目标里的**自己**省掉（装备、无中生有这类是指向自己的）；
@@ -163,9 +176,18 @@ export function describeUse(from: Player, targets: readonly Player[]): string {
  * 轮到人类：`tone: 'act'`，带倒计时；否则 `tone: 'wait'`，写明在等谁。
  * 濒死求桃用 `tone: 'danger'`——那是最需要被看见的一类。
  * 被主公技（护驾/激将/黄天）询问时写明**哪位主公发动了哪个技能**。
+ *
+ * phase44：`timeoutMs` 为本次人类操作的思考时限（默认 30 秒）；`0` 表示不限时。
+ * `remainingMs` 由界面按真实开始时间计算后传入，用于每秒递减的文案（进度条总时长仍是 `timeoutMs`）。
  */
-export function askText(request: UiRequest, human: Player): BannerView {
+export function askText(
+  request: UiRequest,
+  human: Player,
+  timeoutMs: number = HUMAN_TIMEOUT_MS,
+  remainingMs?: number,
+): BannerView {
   const mine = request.player === human;
+  const timer = timerProps(timeoutMs, remainingMs);
   const waiting = (text: string): BannerView => ({ text, tone: 'wait' });
 
   switch (request.kind) {
@@ -179,7 +201,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `借刀杀人：请对 ${victim} 使用【杀】，或点取消（交出武器）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.req.purpose === 'blade') {
@@ -187,7 +209,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `青龙偃月刀：是否对 ${target} 再使用一张【杀】？`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.req.purpose === 'luanwu') {
@@ -195,13 +217,13 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `乱武：请对距离你最近的角色（${names || '无'}）使用一张【杀】，或点取消（放弃则失去 1 点体力）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if ((request.req as { activeSkills?: unknown[] }).activeSkills?.length) {
-        return { text: '轮到你出牌：选一张牌与目标，或点技能按钮发动技能', tone: 'act', countdownMs: HUMAN_TIMEOUT_MS };
+        return { text: '轮到你出牌：选一张牌与目标，或点技能按钮发动技能', tone: 'act', ...timer };
       }
-      return { text: '轮到你出牌：选一张牌，再点目标', tone: 'act', countdownMs: HUMAN_TIMEOUT_MS };
+      return { text: '轮到你出牌：选一张牌，再点目标', tone: 'act', ...timer };
     }
     case 'card': {
       const label = patternLabel(request.req.pattern);
@@ -214,7 +236,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `【${skill}】：请选择一张${context.skill === 'guidao' ? '黑色手牌或装备牌' : '手牌'}替换 ${who} 的判定牌（确定打出 / 取消不发动）`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 决定是否改判 ${who} 的判定`);
       }
@@ -227,7 +249,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           return {
             text: self ? `你 濒死求桃：请对自己使用${label}` : `${victim} 濒死求桃：请对其使用${label}`,
             tone: 'danger',
-            countdownMs: HUMAN_TIMEOUT_MS,
+            ...timer,
           };
         }
         return waiting(
@@ -241,7 +263,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `${lord}（主公）发动【${skill}】，请你打出${label}（视为 ${lord} 打出）`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 响应 ${lord} 的【${skill}】`);
       }
@@ -263,7 +285,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
               ? `请选择要交给${to}的${label}（确定交出 / 取消拒绝）`
               : `${lord}的【${skill}】：是否由你发动，将${give}交给${to}？（确定交出 / 取消拒绝）`,
             tone: 'act',
-            countdownMs: HUMAN_TIMEOUT_MS,
+            ...timer,
           };
         }
         return waiting(`等待 ${request.player.name} 决定是否向 ${to} 交出${label}`);
@@ -289,7 +311,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `${subject}：是否使用${label}？`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 决定是否使用${label}抵消 ${subject}`);
       }
@@ -297,7 +319,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `${from ? `${from.name} 要你` : '请'}打出${label}`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       return waiting(`${from ? `${from.name} 要 ` : ''}${request.player.name} 打出${label}`);
@@ -314,12 +336,12 @@ export function askText(request: UiRequest, human: Player): BannerView {
                 // phase43 单牌即选：响应/转化选源只选 1 张时点合法原位牌一次即提交；取消=放弃发动、不扣牌
                 text: `${label}请从原位高亮的手牌/装备中选择 1 张牌当作${as}使用/打出（点击一张合法牌即提交，无需再点确定；点取消则放弃发动，不扣牌）`,
                 tone: 'act',
-                countdownMs: HUMAN_TIMEOUT_MS,
+                ...timer,
               }
             : {
                 text: `${label}请选择 ${request.req.count} 张牌当作${as}使用/打出（已选张数见手牌区，选满后点确定；点取消则放弃发动）`,
                 tone: 'act',
-                countdownMs: HUMAN_TIMEOUT_MS,
+                ...timer,
               }
           : waiting(`等待 ${request.player.name} 选择牌当作${as}${label}`);
       }
@@ -327,7 +349,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         ? {
             text: `请弃置 ${request.req.count} 张牌${skill}`,
             tone: 'act',
-            countdownMs: HUMAN_TIMEOUT_MS,
+            ...timer,
           }
         : waiting(`等待 ${request.player.name} 弃置 ${request.req.count} 张牌${skill}`);
     }
@@ -337,7 +359,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         ? {
             text: `【观星】：请安排观看的 ${n} 张牌——逐张选择置于牌堆顶或牌堆底并调整顺序（顶部第一张最先摸到），点确定提交；点取消则保持原顺序全部置顶`,
             tone: 'act',
-            countdownMs: HUMAN_TIMEOUT_MS,
+            ...timer,
           }
         : waiting(`等待 ${request.player.name} 发动【观星】观看牌堆顶 ${n} 张牌并调整顺序`);
     }
@@ -349,7 +371,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `【火攻】：${from?.name ?? '对方'} 对你使用了【火攻】——请选择一张手牌展示（确定展示）`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 选择并展示一张手牌（火攻）`);
       }
@@ -361,7 +383,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
               // phase43：火计弃同花色手牌是主动成本单牌（非展示手牌），点一张合法牌即提交
               text: `【火攻】：${d?.target?.name ?? '目标'} 展示了${shown}，是否弃置一张与之同花色的手牌？（点击一张同花色的合法手牌即弃置并对其造成 1 点火焰伤害，无需再点确定；取消则放弃，不弃牌）`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 决定是否为【火攻】弃置同花色手牌`);
       }
@@ -400,7 +422,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? `【${label}】：${what}（点击一张合法的原位牌即提交，无需再点确定；取消则不发动且不扣成本）`
           : `【${label}】：${what}（选好后点确定${request.req.forced ? '；不可取消，超时将由系统按最优顺序自动选择' : '，取消则不发动且不扣成本'}）`,
         tone: 'act',
-        countdownMs: HUMAN_TIMEOUT_MS,
+        ...timer,
       };
     }
     case 'choice': {
@@ -411,7 +433,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `【反间】${who} 指定了你：请选择一种花色（${request.req.choices.map((choice) => suitName(choice)).join('、')}）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.req.skill === 'buqu') {
@@ -420,7 +442,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `【不屈】：你的体力为 ${hp ?? request.player.hp}，不屈牌点数均不同——请选择「存活」保留不屈牌继续存活，或「放弃」进入死亡结算`,
               tone: 'danger',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 决定是否发动【不屈】不死`);
       }
@@ -430,7 +452,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `【强袭】：请选择发动成本「${options.join('」或「')}」`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (mine) {
@@ -441,7 +463,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           const options = request.req.choices.map((choice) => choiceLabel(request.req.skill, choice, x));
           text = `${skillLabel(request.req.skill)}：请选择「${options.join('」或「')}」`;
         }
-        return { text, tone: 'act', countdownMs: HUMAN_TIMEOUT_MS };
+        return { text, tone: 'act', ...timer };
       }
       return waiting(`等待 ${request.player.name} 做出选择`);
     }
@@ -450,7 +472,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
       return {
         text: request.reason === 'tuxi' ? `请选择 ${request.min}–${request.max} 名有手牌的其他角色（选好后点确定）` : `请选择 ${request.min}–${request.max} 名角色（选好后点确定）`,
         tone: 'act',
-        countdownMs: HUMAN_TIMEOUT_MS,
+        ...timer,
       };
     }
     case 'player-chosen': {
@@ -487,7 +509,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? `请选择一名角色（${request.reason}）`
           : `请选择一名角色（${skillLabel(request.reason)}）`;
       }
-      return { text, tone: 'act', countdownMs: HUMAN_TIMEOUT_MS };
+      return { text, tone: 'act', ...timer };
     }
     case 'card-chosen': {
       if (request.req.reason === 'buqu') {
@@ -495,13 +517,13 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: '【不屈】：请选择一张要弃置的不屈牌（体力回复后只保留 1−当前体力 张不屈牌）',
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 选择弃置一张不屈牌`);
       }
       if (request.req.reason === 'amazing_grace') {
         return mine
-          ? { text: '请在五谷区选择一张亮出的牌', tone: 'act', countdownMs: HUMAN_TIMEOUT_MS }
+          ? { text: '请在五谷区选择一张亮出的牌', tone: 'act', ...timer }
           : waiting(`等待 ${request.player.name} 从五谷丰登亮出的牌中选牌`);
       }
       if (request.req.reason === 'guzheng') {
@@ -510,7 +532,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `【固政】：请选择弃牌堆中的一张牌返还给 ${who}（其余此阶段弃置的手牌由你获得）`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 发动【固政】选择要返还的牌`);
       }
@@ -520,7 +542,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
           ? {
               text: `【巧变】：请选择 ${who} 装备区或判定区要移走的一张牌`,
               tone: 'act',
-              countdownMs: HUMAN_TIMEOUT_MS,
+              ...timer,
             }
           : waiting(`等待 ${request.player.name} 发动【巧变】选择要移动的牌`);
       }
@@ -528,7 +550,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         ? {
             text: `请从 ${request.req.target.name} 的区域选一张牌`,
             tone: 'act',
-            countdownMs: HUMAN_TIMEOUT_MS,
+            ...timer,
           }
         : waiting(`等待 ${request.player.name} 选牌`);
     }
@@ -565,7 +587,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `${lord}的【黄天】：是否由你发动，将一张【闪】或【闪电】交给${beneficiary.name}？（确定交出 / 取消拒绝）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'shensu') {
@@ -581,13 +603,13 @@ export function askText(request: UiRequest, human: Player): BannerView {
           return {
             text: `是否发动【神速】②：弃置一张装备牌并跳过出牌阶段，视为使用一张无视距离的【杀】？（可弃装备 ${d.equipCount ?? 0} 张；确定发动 / 取消不发动）`,
             tone: 'act',
-            countdownMs: HUMAN_TIMEOUT_MS,
+            ...timer,
           };
         }
         return {
           text: '是否发动【神速】①：跳过判定阶段和摸牌阶段，视为对一名角色使用一张无视距离的【杀】？（确定发动 / 取消不发动）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'jijiu' && beneficiary) {
@@ -598,21 +620,21 @@ export function askText(request: UiRequest, human: Player): BannerView {
             ? '你处于濒死：是否发动【急救】，将一张红色牌当作【桃】使用（自救）？（确定发动 / 取消不发动）'
             : `${who} 处于濒死：是否发动【急救】，将一张红色牌当作【桃】救 ${who}？（确定发动 / 取消不发动）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'luanwu') {
         return {
           text: '是否发动限定技【乱武】？（确定发动 / 取消不发动；每局仅一次）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'guanxing') {
         return {
           text: '是否发动【观星】：观看牌堆顶 X 张牌（X 为存活角色数，至多 5 张），将任意数量以任意顺序置于牌堆顶，其余以任意顺序置于牌堆底？（确定发动 / 取消不发动）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'luoshen') {
@@ -620,7 +642,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `${cont ? '是否继续发动【洛神】？' : '是否发动技能：【洛神】？'}`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'tieqi') {
@@ -632,7 +654,7 @@ export function askText(request: UiRequest, human: Player): BannerView {
             ? `【铁骑】：是否对 ${target.name} 发动判定？（确定发动 / 取消不发动；判定为红色则其不能使用【闪】响应此【杀】）`
             : '【铁骑】：是否发动判定？（确定发动 / 取消不发动）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       // ── 批次 7：主公技补全 / 翻面 / 限定 / 悲歌 / 放权 / 巧变 ──
@@ -640,28 +662,28 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `【颂威】：是否令 ${beneficiary.name} 摸一张牌？（确定发动 / 取消不发动）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'niepan') {
         return {
           text: '你处于濒死：是否发动限定技【涅槃】？（弃置你区域内所有牌并重置武将牌，摸三张牌，体力回复至 3 点；每局仅一次。确定发动 / 取消不发动）',
           tone: 'danger',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'jushou') {
         return {
           text: '是否发动【据守】：摸三张牌，然后将你的武将牌翻面？（确定发动 / 取消不发动）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'fangzhu') {
         return {
           text: '【放逐】：是否令一名其他角色摸 X 张牌（X 为你已损失的体力值），然后将其武将牌翻面？（确定发动 / 取消不发动）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'beige') {
@@ -669,14 +691,14 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `【悲歌】：是否弃置一张牌（手牌或装备区），令 ${target?.name ?? '受伤角色'} 进行判定？（确定发动 / 取消不发动）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'fangquan') {
         return {
           text: '【放权】：是否跳过你的出牌阶段？（若如此做，此回合结束时你可以弃一张手牌，令一名其他角色进行一个额外的回合。确定发动 / 取消不发动）',
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       if (request.skill === 'qiaobian') {
@@ -690,13 +712,13 @@ export function askText(request: UiRequest, human: Player): BannerView {
         return {
           text: `【巧变】：是否弃一张手牌跳过你的${phase ? phaseLabel(phase) : ''}阶段${extra ? `，${extra}` : ''}？（确定发动 / 取消不发动）`,
           tone: 'act',
-          countdownMs: HUMAN_TIMEOUT_MS,
+          ...timer,
         };
       }
       return {
         text: `是否发动技能：【${skillLabel(request.skill)}】？`,
         tone: 'act',
-        countdownMs: HUMAN_TIMEOUT_MS,
+        ...timer,
       };
     }
   }

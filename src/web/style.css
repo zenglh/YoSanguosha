@@ -406,6 +406,20 @@ aside.log .logrow.kind-result { color:var(--accent); font-weight:600; }
           text-align:center; color:#ffd9cf; font-size:clamp(13px, calc(14px * var(--ui)), 22px); line-height:1.35; }
 .banner.open { display:block; }
 .banner .text { min-height:0; overflow-wrap:anywhere; }
+/* phase44：每次人类操作的思考时限文案（独立于正文；不限时只显示文字，不画会走的进度条） */
+.banner .timer { margin-top:calc(2px * var(--ui)); color:#ffe7b0; font-weight:700; letter-spacing:.02em;
+                 font-size:clamp(11px, calc(11.5px * var(--ui)), 17px); line-height:1.25;
+                 font-variant-numeric:tabular-nums; }
+.banner .timer[hidden] { display:none; }
+.banner .timer[data-timer="unlimited"] { color:#c3b39e; font-weight:600; }
+/* phase44：覆盖整舞台的选择面板（选将/技能选项）与观星面板内的时限胶囊，避免倒计时被暗幕盖住 */
+.overlay-timer { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; align-self:center;
+                 padding:calc(2px * var(--ui)) calc(12px * var(--ui)); border-radius:999px;
+                 border:1px solid #8d734d; background:rgba(24,19,14,.92); color:#ffe7b0; font-weight:700;
+                 font-size:clamp(12px, calc(12.5px * var(--ui)), 18px); line-height:1.4;
+                 font-variant-numeric:tabular-nums; letter-spacing:.03em; white-space:nowrap; }
+.overlay-timer[hidden] { display:none; }
+.overlay-timer[data-timer="unlimited"] { color:#c3b39e; border-color:#5a4a36; font-weight:600; }
 .banner .bar { position:absolute; left:calc(6px * var(--ui)); right:calc(6px * var(--ui));
                bottom:calc(3px * var(--ui)); height:calc(3px * var(--ui));
                background:linear-gradient(90deg,#ff5a4d,#ffcf6b); transform-origin:left center; }
@@ -435,7 +449,8 @@ aside.log .logrow.kind-result { color:var(--accent); font-weight:600; }
    视觉上盖住牌桌，但**不拦截鼠标**——只有揭示行的只读内容；终局「重新开始」按钮单独接管鼠标 */
 .chooser.reveal { pointer-events:none; }
 /* 终局「重新开始」：真实按钮，只有按钮本身接管鼠标；小窗口里换行并夹在牌桌舞台内 */
-.chooser .restart-row { display:flex; justify-content:center; width:100%; padding:0 calc(8px * var(--ui)); }
+.chooser .restart-row { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:calc(10px * var(--ui));
+                        width:100%; padding:0 calc(8px * var(--ui)); }
 .chooser .restart-row[hidden] { display:none; }
 .restart-btn { pointer-events:auto; max-width:100%; min-height:44px; cursor:pointer; white-space:normal;
                padding:calc(10px * var(--ui)) calc(30px * var(--ui)); border-radius:999px;
@@ -446,6 +461,76 @@ aside.log .logrow.kind-result { color:var(--accent); font-weight:600; }
 .restart-btn:hover { filter:brightness(1.08); }
 .restart-btn:active { transform:translateY(1px); }
 .restart-btn:focus-visible { outline:3px solid #fff3d0; outline-offset:3px;
+                             box-shadow:0 0 0 6px rgba(200,164,92,.4), 0 4px 16px rgba(0,0,0,.55); }
+/* phase44：终局次级入口「更改设置」——不抢「重新开始」的金色主按钮；同属终局可点范围 */
+.restart-btn.secondary { padding:calc(8px * var(--ui)) calc(20px * var(--ui)); border-color:#8d734d; color:#ffe7b0;
+                         background:linear-gradient(180deg, rgba(58,44,22,.96), rgba(36,28,18,.96));
+                         font-weight:600; letter-spacing:.06em; box-shadow:0 3px 12px rgba(0,0,0,.45); }
+.restart-btn.secondary:hover { filter:none; border-color:var(--accent); color:#fff3d0;
+                               background:linear-gradient(180deg, rgba(78,59,30,.98), rgba(48,37,22,.98)); }
+.restart-btn.secondary:focus-visible { box-shadow:0 0 0 6px rgba(200,164,92,.28), 0 3px 12px rgba(0,0,0,.45); }
+
+/* ── phase44 开局设置（#setupPanel）：只占 #stage 牌桌区，aside.log 是并列独立日志栏 ──
+   仅首屏（普通根 URL / ?setup=1）或终局点「更改设置」后显示；选中模式/时限后点唯一主按钮进入选将。 */
+.setup-panel { flex:1 1 auto; min-height:0; min-width:0; overflow-y:auto; display:flex; flex-direction:column;
+               align-items:center; padding:calc(8px * var(--ui)) calc(4px * var(--ui));
+               scrollbar-width:thin; scrollbar-color:#6b5638 transparent; }
+.setup-form { flex:0 0 auto; width:min(100%, calc(760px * var(--ui))); margin-block:auto;
+              display:flex; flex-direction:column; gap:clamp(10px, calc(12px * var(--ui)), 16px);
+              padding:clamp(14px, calc(20px * var(--ui)), 28px);
+              background:linear-gradient(180deg, rgba(34,27,20,.98), rgba(24,19,14,.98));
+              border:1px solid #6b5638; border-radius:calc(8px * var(--ui));
+              box-shadow:0 10px 34px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,235,190,.06);
+              color:var(--ink); }
+.setup-head { display:flex; flex-direction:column; align-items:center; gap:calc(4px * var(--ui)); text-align:center; }
+.setup-title { margin:0; color:#ffe7b0; font-size:clamp(22px, calc(26px * var(--ui)), 34px); line-height:1.2;
+               font-weight:800; letter-spacing:.14em; text-shadow:0 1px 0 rgba(0,0,0,.55); }
+.setup-lead { margin:0; color:var(--dim); font-size:clamp(12px, calc(12.5px * var(--ui)), 18px); line-height:1.45; }
+.setup-group { margin:0; padding:0; border:0; min-width:0; display:flex; flex-direction:column; gap:calc(6px * var(--ui)); }
+.setup-group legend { padding:0; margin:0 0 calc(6px * var(--ui)) 0; color:var(--accent); font-weight:700;
+                      font-size:clamp(13px, calc(13.5px * var(--ui)), 19px); line-height:1.3; letter-spacing:.06em; }
+.setup-options { display:grid; gap:calc(8px * var(--ui)); }
+.setup-modes .setup-options, .setup-timers .setup-options { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.setup-option { position:relative; display:block; min-width:0; cursor:pointer; }
+.setup-option input { position:absolute; width:1px; height:1px; margin:0; opacity:0; pointer-events:none; }
+.setup-option-body { display:flex; align-items:flex-start; gap:calc(8px * var(--ui)); min-height:100%;
+                     padding:calc(9px * var(--ui)) calc(10px * var(--ui));
+                     border:1px solid var(--line); border-radius:calc(6px * var(--ui));
+                     background:rgba(30,25,19,.92);
+                     transition:border-color .14s ease, background-color .14s ease, box-shadow .14s ease; }
+.setup-option:hover .setup-option-body { border-color:#8d734d; background:rgba(43,35,26,.96); }
+.setup-mark { position:relative; flex:0 0 auto; width:calc(16px * var(--ui)); height:calc(16px * var(--ui));
+              min-width:14px; min-height:14px; margin-top:calc(2px * var(--ui)); border-radius:50%;
+              border:1.5px solid #8d734d; background:rgba(0,0,0,.25); }
+.setup-option input:checked + .setup-option-body { border-color:var(--accent);
+              background:linear-gradient(180deg, rgba(82,62,31,.96), rgba(58,44,22,.96));
+              box-shadow:0 0 0 1px var(--accent), 0 0 14px rgba(200,164,92,.22); }
+.setup-option input:checked + .setup-option-body .setup-mark { border-color:#ffe0a0; background:var(--accent);
+              box-shadow:0 0 0 2px rgba(255,224,160,.18); }
+.setup-option input:checked + .setup-option-body .setup-mark::after { content:""; position:absolute; left:50%; top:46%;
+              width:calc(5px * var(--ui)); height:calc(8px * var(--ui)); min-width:4px; min-height:7px;
+              border:solid #1a1208; border-width:0 calc(2px * var(--ui)) calc(2px * var(--ui)) 0;
+              transform:translate(-50%,-55%) rotate(45deg); }
+.setup-option input:focus-visible + .setup-option-body { outline:3px solid #fff3d0; outline-offset:2px; border-color:var(--accent); }
+.setup-option-text { display:flex; flex-direction:column; gap:calc(2px * var(--ui)); min-width:0; }
+.setup-option-title { color:var(--ink); font-weight:700; line-height:1.3;
+                      font-size:clamp(13px, calc(14px * var(--ui)), 20px); }
+.setup-option input:checked + .setup-option-body .setup-option-title { color:#ffe7b0; }
+.setup-option-desc { color:var(--dim); line-height:1.45; font-size:clamp(11px, calc(11.5px * var(--ui)), 17px); }
+.setup-note { margin:0; padding:calc(6px * var(--ui)) calc(8px * var(--ui)); border-left:calc(2px * var(--ui)) solid #6b5638;
+              border-radius:0 3px 3px 0; background:rgba(0,0,0,.18); color:#c3b39e; line-height:1.5;
+              font-size:clamp(11px, calc(11.5px * var(--ui)), 17px); }
+.setup-actions { display:flex; justify-content:center; }
+.setup-start { min-height:48px; max-width:100%; cursor:pointer; white-space:normal;
+               padding:calc(10px * var(--ui)) calc(44px * var(--ui)); border-radius:999px;
+               border:1px solid #ffe0a0; color:#1a1208; font:inherit; font-weight:800; letter-spacing:.14em;
+               font-size:clamp(16px, calc(17px * var(--ui)), 24px); line-height:1.25;
+               background:linear-gradient(180deg, #e6c67e, #b98d48);
+               box-shadow:0 4px 16px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.35);
+               transition:filter .14s ease, transform .08s ease; }
+.setup-start:hover { filter:brightness(1.08); }
+.setup-start:active { transform:translateY(1px); }
+.setup-start:focus-visible { outline:3px solid #fff3d0; outline-offset:3px;
                              box-shadow:0 0 0 6px rgba(200,164,92,.4), 0 4px 16px rgba(0,0,0,.55); }
 
 /* ── 批次 7：翻面（武将牌背面朝上）── */

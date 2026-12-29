@@ -9,9 +9,16 @@ import type { LogEntry } from './log';
 import { cardLabel, revealGeneralSub, roleLabel } from './names';
 import { PACE_STORAGE_KEY, amazingGraceRevealHoldMs, holdMs, resolvePace } from './pace';
 import type { Pace } from './pace';
-import { HUMAN_TIMEOUT_MS, askText, describeUse, narrowRequest } from './request';
+import { askText, describeUse, narrowRequest } from './request';
 import type { UiRequest } from './request';
 import { explicitSeed, nextGameSeed, resolveSeed, withSeed } from './seed';
+import {
+  presetForRuntime,
+  resolveLaunch,
+  seatsForMode,
+  timeoutMsFor,
+} from './setup';
+import type { GameSetup, TimerPreset } from './setup';
 import { SessionGate } from './session-gate';
 import { generalCandidateTooltip } from './info';
 import { buildGraceView, graceChoiceCard, isGraceBatchedDistribution, markGracePicked, nextGraceState } from './grace';
@@ -63,6 +70,11 @@ import './style.css';
  * 查询串：`?seed=<n>` 固定随机源（不给则每次开页面用 Web Crypto 取新种子，见 `seed.ts`）·
  * `?players=2|5|6|7|8` 人数（默认 2）· `?seat=0` 人类坐哪（1v1 默认 0；5–8 人默认随机）·
  * `?debug=overlap|interaction` 自检。
+ *
+ * phase44 开局设置：普通根 URL（没有旧运行时参数）先停在 #stage 内的「开始游戏」设置页，
+ * 可选 `1v1 人机` / `5 人身份局` 与每次人类操作时限 `30/60/120 秒/不限时`；`?setup=1` 强制
+ * 设置（`mode=1v1|identity5`、`timer=30|60|120|unlimited` 预选），旧参数 `players/seed/...`
+ * 仍在无 `setup=1` 时按显式 URL 直启。解析规则全部在 `setup.ts resolveLaunch`。
  */
 
 const params = new URLSearchParams(window.location.search);
@@ -70,11 +82,11 @@ const params = new URLSearchParams(window.location.search);
 const explicitSeedMode = explicitSeed(window.location.search) !== undefined;
 /** 当前这一局的种子；重开时更新（显式模式下后继 +1，默认模式重新随机） */
 let seed = resolveSeed(window.location.search);
-/** 合法人数：2 = 修订后 M0 的 1v1 验收局；5–8 = 身份局（与原行为一致） */
-const ALLOWED_SEAT_COUNTS: readonly number[] = [2, 5, 6, 7, 8];
-const DEFAULT_SEAT_COUNT = 2;
-const requestedSeats = Number(params.get('players') ?? DEFAULT_SEAT_COUNT);
-const seatCount = ALLOWED_SEAT_COUNTS.includes(requestedSeats) ? requestedSeats : DEFAULT_SEAT_COUNT;
+/** phase44：本次启动的计划（是否先显示设置、设置预选、实际人数/时限） */
+const launch = resolveLaunch(window.location.search);
+/** 当前生效/最近一局使用的人数与每次操作时限；重新开始沿用，返回设置时作为预选 */
+let seatCount = launch.seats;
+let activeTimer: TimerPreset = launch.timer;
 
 // ── 局面（每局在 beginGame 里整体重建；旧局异步一律按 generation 丢弃） ──────────
 
@@ -429,6 +441,13 @@ function exportLog(): void {
 /** 自检只跑一次 */
 let checked = false;
 let current: UiRequest | undefined;
+/**
+ * phase44：当前人类询问的 UI 倒计时。真正的超时/托管仍由 `HumanAgent` 的 setTimeout 负责；
+ * 这里只按单调时钟刷新「剩余 N 秒」显示，有限时限才启动；不限时 / 无询问 / 清理后不跑任何定时器。
+ */
+let askStartedAt: number | undefined;
+let countdownTicker: ReturnType<typeof setInterval> | undefined;
+const COUNTDOWN_TICK_MS = 200;
 let play: PlaySelection = emptyPlay;
 /**
  * phase43：原位选牌模式（所有出牌 ViewAs + 丈八蛇矛统一状态）。只记技能 key、已选实体牌 id 与意图；
@@ -445,6 +464,21 @@ let gx: { top: Card[]; bottom: Card[] } | null = null;
 const gxPanel = document.createElement('div');
 gxPanel.className = 'gx-panel';
 gxPanel.id = 'gxPanel';
+/** phase44：观星面板内的操作时限文案（有限时每秒递减；不限时只写「不限时」） */
+const gxTimer = document.createElement('div');
+gxTimer.className = 'overlay-timer gx-timer';
+gxTimer.hidden = true;
+gxTimer.dataset.timer = 'none';
+gxTimer.setAttribute('role', 'timer');
+
+/** 把当前询问的时限文案同步到观星面板（仅改文本/属性，不重建面板按钮） */
+function syncGxTimer(): void {
+  const banner = bannerFor();
+  const label = banner?.countdownLabel ?? '';
+  if (gxTimer.textContent !== label) gxTimer.textContent = label;
+  gxTimer.hidden = label === '';
+  gxTimer.dataset.timer = banner?.countdownMs ? 'finite' : label ? 'unlimited' : 'none';
+}
 
 const stage = document.getElementById('stage') as HTMLElement;
 const table = new Table(stage, {
@@ -463,6 +497,7 @@ const table = new Table(stage, {
     table.setPace(pace);
   },
   onRestart: () => restartGame(),
+  onChangeSetup: () => returnToSetup(),
   onGracePick: (card) => onGracePick(card),
   onViewAsIntent: (intent) => onViewAsIntent(intent),
 });
@@ -634,7 +669,8 @@ function renderGuanxingPanel(): void {
     render();
   });
   footer.append(ok, cancel);
-  gxPanel.append(title, body, footer);
+  syncGxTimer();
+  gxPanel.append(title, gxTimer, body, footer);
 }
 
 function gxMove(side: 'top' | 'bottom', index: number, dir: -1 | 1): void {
@@ -788,7 +824,33 @@ function ordinalsFrom(self: Player): Map<number, string> {
 function bannerFor(): BannerView | undefined {
   const asked = current ?? lastAsked;
   if (!asked) return undefined;
-  return askText(asked, human);
+  const timeoutMs = timeoutMsFor(activeTimer);
+  // 仅当前活的人类询问按真实开始时刻递减；不限时（timeoutMs=0）不计算剩余、不启动 UI 计时
+  const remaining =
+    asked === current && timeoutMs > 0 && askStartedAt !== undefined
+      ? Math.max(0, timeoutMs - (performance.now() - askStartedAt))
+      : undefined;
+  return askText(asked, human, timeoutMs, remaining);
+}
+
+function stopCountdownTicker(): void {
+  if (countdownTicker !== undefined) {
+    clearInterval(countdownTicker);
+    countdownTicker = undefined;
+  }
+}
+
+/** 每次人类询问开始：重置计时起点；只有有限时限才启动 UI 刷新（不限时无任何定时器） */
+function startCountdownTicker(): void {
+  stopCountdownTicker();
+  askStartedAt = performance.now();
+  if (timeoutMsFor(activeTimer) <= 0) return;
+  countdownTicker = window.setInterval(() => {
+    if (current === undefined) return;
+    // 只刷新计时显示（含全屏选择/观星面板内的时限文案），不整帧重建 DOM，不打断焦点与悬停
+    table.syncTimer(bannerFor());
+    syncGxTimer();
+  }, COUNTDOWN_TICK_MS);
 }
 
 /** 这一次询问里，人类**能点**的那些牌 */
@@ -1178,6 +1240,7 @@ function present(request: UiRequest | undefined): void {
   chosenPlayers = [];
   gx = request.kind === 'guanxing' ? { top: [...request.req.cards], bottom: [] } : null;
   table.hideChooser();
+  startCountdownTicker();
   render();
   // 两个自检都要等**牌桌真的有内容**才有意义（开局那一帧手牌还是空的）
   if (request.kind === 'use-card' && !checked && debugMode()) {
@@ -1190,6 +1253,8 @@ function present(request: UiRequest | undefined): void {
 /** 询问结清（含 30s 超时托管）：把「等你操作」的状态一起清掉，否则红条会一直停在
  * 「轮到你」，之后点确定还会抛「当前没有等待中的询问」 */
 function clearPendingUi(): void {
+  stopCountdownTicker();
+  askStartedAt = undefined;
   // **不能因为 `current` 已空就早退**：面板类询问（二选一/选牌）在应答时先清 `current`
   // 再 submit，早退会漏清 `lastAsked`；超时那条路上 `current` 还在，必须连面板一起收掉
   current = undefined;
@@ -1210,11 +1275,10 @@ function clearPendingUi(): void {
 // generation 是“这一局”的代号：旧局的 presenter 停留、剪贴板回调、超时托管、startSession 收尾
 // 都先核对它，过期一律忽略；旧 HumanAgent 被 dispose 后不再应答旧引擎。
 
-function beginGame(): void {
-  // 丢弃上一局：先停掉旧询问的兜底计时器和界面回调，再换代号
-  if (sessionGate.current > 0) humanAgent.dispose();
-  const gen = sessionGate.startNext();
-
+/** 清掉一局的全部界面/日志/选择/终局状态（beginGame 与返回设置共用，避免旧局残留） */
+function resetRoundState(): void {
+  stopCountdownTicker();
+  askStartedAt = undefined;
   history = [];
   pendingLog = [];
   outcome = undefined;
@@ -1236,9 +1300,17 @@ function beginGame(): void {
   gx = null;
   gxPanel.classList.remove('open');
   gxPanel.textContent = '';
+}
+
+function beginGame(): void {
+  // 丢弃上一局：先停掉旧询问的兜底计时器/界面回调与 UI 倒计时刷新，再换代号
+  resetRoundState();
+  if (sessionGate.current > 0) humanAgent.dispose();
+  const gen = sessionGate.startNext();
 
   room = new Room({ seed, presenter: makePresenter(gen) });
-  humanAgent = new HumanAgent(HUMAN_TIMEOUT_MS);
+  // phase44：每次人类操作的思考时限来自开局设置（30/60/120 秒 → 30000/60000/120000；不限时 → 0 不设定时器）
+  humanAgent = new HumanAgent(timeoutMsFor(activeTimer));
   humanAgent.onRequest = (pending) => {
     if (!sessionGate.isCurrent(gen)) return;
     present(narrowRequest(pending.kind, pending.payload));
@@ -1325,13 +1397,53 @@ function syncSeedToUrl(): void {
 /** 重开后新局选将层的指针短闩（phase41 r3）：单调时钟 600ms 滑动静默期，每次被吞的指针点击续期；键盘 Tab/Enter/Space（detail===0）不受影响 */
 const RESTART_POINTER_LATCH_MS = 600;
 
-/** 终局「重新开始」：只有本局已结束（outcome 已到）才受理；beginGame 立刻清掉 outcome，重复点击无效 */
-function restartGame(): void {
-  if (outcome === undefined) return;
+/** 新一局种子：显式 `?seed=` 走后继 +1（并同步地址栏）；默认页面重新向 Web Crypto 取新种子 */
+function advanceSeedForNextGame(): void {
   seed = nextGameSeed(seed, explicitSeedMode);
   if (explicitSeedMode) syncSeedToUrl();
+}
+
+/** 终局「重新开始」：只有本局已结束（outcome 已到）才受理；沿用当前模式与时限，不重置配置 */
+function restartGame(): void {
+  if (outcome === undefined) return;
+  advanceSeedForNextGame();
   beginGame();
   table.latchChooserPointer(RESTART_POINTER_LATCH_MS);
 }
 
-beginGame();
+/**
+ * phase44：从设置页点「开始游戏」。首次进入直接用页面加载时的种子；此前已开过局
+ * （重新开始或返回设置后再开）按同一新局种子规则前进，避免显式种子重放同一局。
+ */
+function startFromSetup(setup: GameSetup): void {
+  const hasPreviousGame = sessionGate.current > 0;
+  seatCount = seatsForMode(setup.mode);
+  activeTimer = setup.timer;
+  if (hasPreviousGame) advanceSeedForNextGame();
+  // 只有终局「重新开始」需要 phase41 指针短闩（按钮坐标与新候选重叠）；设置页「开始游戏」不启用短闩，
+  // 鼠标点开始后可立即点选武将，不与键盘路径产生 600ms 的差异。
+  beginGame();
+}
+
+/**
+ * 终局「更改设置」：只有本局已结束才受理；清掉旧局计时器/迟到回调/日志/结算/选择状态，
+ * 回到 #stage 内的设置页并预选当前模式与时限（用户可直接改并重新开始）。
+ */
+function returnToSetup(): void {
+  if (outcome === undefined) return;
+  resetRoundState();
+  if (sessionGate.current > 0) humanAgent.dispose();
+  // 换代号：旧局的 presenter 异步收尾与定时器回调全部过期，不能写进设置页或下一局
+  sessionGate.startNext();
+  const preset: GameSetup = presetForRuntime({ seats: seatCount, timer: activeTimer });
+  table.showSetup(preset, startFromSetup);
+  table.setPace(pace);
+}
+
+// phase44：普通根 URL 先显示设置；显式旧调试 URL（players/seed/... 且无 setup=1）仍直接开局
+if (launch.startInSetup) {
+  table.showSetup(launch.preset, startFromSetup);
+  table.setPace(pace);
+} else {
+  beginGame();
+}

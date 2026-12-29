@@ -10,6 +10,8 @@ import type { GraceView } from './grace';
 import { PointerLatch } from './pointer-latch';
 import type { Pace } from './pace';
 import { describeUse } from './request';
+import { DEFAULT_SETUP, MODE_CHOICES, SETUP_NOTE, TIMER_CHOICES, parseModePreset, parseTimerPreset } from './setup';
+import type { GameSetup } from './setup';
 import { fitScale } from './stage';
 import type { Card, Player } from '../engine';
 
@@ -69,6 +71,8 @@ export interface BannerView {
   readonly tone: 'act' | 'wait' | 'danger';
   /** 需要倒计时（轮到人类）时给总时长，否则不画进度条 */
   readonly countdownMs?: number;
+  /** phase44：操作中提示条的时限文案（「剩余 N 秒」或「不限时」）；等待态不给 */
+  readonly countdownLabel?: string;
 }
 
 /** 出牌阶段的一个主动技能按钮（非牌主动技能，与原手牌并列在技能条里） */
@@ -157,6 +161,8 @@ export interface TableCallbacks {
   onPace(): void;
   /** 点了终局揭晓层的「重新开始」按钮（phase41）：由 main 重建整局 */
   onRestart(): void;
+  /** 点了终局揭晓层的「更改设置」次级入口（phase44）：由 main 丢弃旧局并回到开局设置 */
+  onChangeSetup(): void;
   /** phase42：点了五谷区一张可选的亮牌（由 main 校验当前询问并直接应答） */
   onGracePick(card: Card): void;
   /** phase43：同源多意图分支（连环 使用/重铸）点击；由 main 设置当前意图并重新匹配 */
@@ -206,6 +212,7 @@ export class Table {
   private judgeBox!: HTMLElement;
   private banner!: HTMLElement;
   private bannerText!: HTMLElement;
+  private bannerTimer!: HTMLElement;
   private bannerBar!: HTMLElement;
   private arrowLayer!: SVGSVGElement;
   /** 上次渲染用的出牌序号：变了才重建牌节点（无关通知不该让动画重播） */
@@ -222,11 +229,15 @@ export class Table {
   private selfbar!: HTMLElement;
   private chooser!: HTMLElement;
   private chooserTitle!: HTMLElement;
+  /** phase44：全屏选择面板也显示当前人类操作的时限（选将/技能选项等原本走 HumanAgent 30 秒超时） */
+  private chooserTimer!: HTMLElement;
   private chooserRow!: HTMLElement;
   private paceButton!: HTMLButtonElement;
   private chooserBody!: HTMLElement;
   private restartRow!: HTMLElement;
   private restartButton!: HTMLButtonElement;
+  /** phase44：终局次级入口「更改设置」（不抢主按钮「重新开始」） */
+  private changeSetupButton!: HTMLButtonElement;
   /** phase42：五谷丰登公共亮牌区（常驻节点；无五谷时隐藏，重开由 mount 重建） */
   private graceZone!: HTMLElement;
   private graceTitle!: HTMLElement;
@@ -295,8 +306,13 @@ export class Table {
     // 等待/响应提示条：放在牌桌与看板之间，靠近玩家视线落点
     this.banner = el('div', 'banner');
     this.bannerText = el('div', 'text');
+    // phase44：时限文案独立于正文（不改变旧 .text 断言；每秒只更新这里与进度条）
+    this.bannerTimer = el('div', 'timer');
+    this.bannerTimer.hidden = true;
+    this.bannerTimer.dataset.timer = 'none';
+    this.bannerTimer.setAttribute('role', 'timer');
     this.bannerBar = el('div', 'bar');
-    this.banner.append(this.bannerText, this.bannerBar);
+    this.banner.append(this.bannerText, this.bannerTimer, this.bannerBar);
     table.append(rowTop, band, this.banner);
 
     this.infobar = el('div', 'infobar');
@@ -350,6 +366,10 @@ export class Table {
     this.pointerLatch.clear();
     this.chooserBody = el('div', 'chooser-body');
     this.chooserTitle = el('div', 'title');
+    this.chooserTimer = el('div', 'overlay-timer chooser-timer');
+    this.chooserTimer.hidden = true;
+    this.chooserTimer.dataset.timer = 'none';
+    this.chooserTimer.setAttribute('role', 'timer');
     this.chooserRow = el('div', 'row');
     // 终局揭晓层的「重新开始」是真按钮：独立于每帧重建的选项行，监听只绑一次；
     // 仅 showReveal 时取消 hidden，进行中/选将时不显示。
@@ -361,9 +381,16 @@ export class Table {
     this.restartButton.title = '结束本局，开始一局全新的游戏';
     this.restartButton.setAttribute('aria-label', '重新开始：开始一局全新的游戏');
     this.restartButton.addEventListener('click', () => this.callbacks.onRestart());
-    this.restartRow.append(this.restartButton);
+    // phase44：「更改设置」是次级入口，保留「重新开始」的主按钮地位与既有 id/SessionGate 语义
+    this.changeSetupButton = button('restart-btn secondary');
+    this.changeSetupButton.id = 'btnChangeSetup';
+    this.changeSetupButton.textContent = '更改设置';
+    this.changeSetupButton.title = '返回开局设置，重新选择模式与操作时限（将放弃当前已结束的牌局）';
+    this.changeSetupButton.setAttribute('aria-label', '更改设置：返回开局设置，重新选择模式与时限');
+    this.changeSetupButton.addEventListener('click', () => this.callbacks.onChangeSetup());
+    this.restartRow.append(this.restartButton, this.changeSetupButton);
     // 内层 body 用 margin-block:auto 做安全居中：内容装得下时居中，溢出时从顶部开始可滚（不会把标题/首排顶出可滚区）
-    this.chooserBody.append(this.chooserTitle, this.chooserRow, this.restartRow);
+    this.chooserBody.append(this.chooserTitle, this.chooserTimer, this.chooserRow, this.restartRow);
     this.chooser.append(this.chooserBody);
     stage.append(this.chooser);
 
@@ -401,6 +428,124 @@ export class Table {
     this.chooserRow.addEventListener('keydown', (event) => {
       if ((event as KeyboardEvent).key === 'Escape') this.tooltip?.hide();
     });
+  }
+
+  /**
+   * phase44 开局设置：只在 `#stage` 牌桌区内显示表单，独立日志栏照常挂载在 `aside.log`（空日志）。
+   *
+   * 两组原生 radio（同名分组，Tab 进组、方向键切换、Enter/Space/表单提交均可），默认选中
+   * `preset`；唯一主按钮「开始游戏」提交时把选中的模式与时限回调给 main。不写任何全局状态：
+   * 每次显示都用传入的 preset 重新建节点，旧局骨架/提示条/终局层已被清空。
+   */
+  showSetup(preset: GameSetup, onStart: (setup: GameSetup) => void): void {
+    const stage = this.stage;
+    this.tooltip?.hide();
+    this.tooltip = null;
+    this.infoModels.clear();
+    this.tiles.clear();
+    this.onPick = null;
+    this.playedSeq = -1;
+    this.bannerKey = '';
+    this.knownSeqs = new Set();
+    this.pointerLatch.clear();
+    stage.classList.remove('revealing');
+    stage.textContent = '';
+    this.humanSeat = -1;
+
+    const panel = el('section', 'setup-panel');
+    panel.id = 'setupPanel';
+    panel.setAttribute('aria-labelledby', 'setupTitle');
+    const form = document.createElement('form');
+    form.className = 'setup-form';
+    form.id = 'setupForm';
+    form.noValidate = true;
+
+    const head = el('header', 'setup-head');
+    const title = document.createElement('h2');
+    title.id = 'setupTitle';
+    title.className = 'setup-title';
+    title.textContent = '开始游戏';
+    const lead = el('p', 'setup-lead');
+    lead.textContent = '选择对局模式和你的每次操作思考时限，再点「开始游戏」。';
+    head.append(title, lead);
+
+    const buildGroup = (
+      groupId: string,
+      legendText: string,
+      name: 'mode' | 'timer',
+      choices: readonly { readonly value: string; readonly label: string; readonly description: string }[],
+      selected: string,
+    ): HTMLElement => {
+      const group = document.createElement('fieldset');
+      group.className = `setup-group setup-${name}s`;
+      group.id = groupId;
+      const legend = document.createElement('legend');
+      legend.textContent = legendText;
+      const options = el('div', 'setup-options');
+      for (const choice of choices) {
+        const label = el('label', 'setup-option');
+        label.dataset.value = choice.value;
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = name;
+        input.value = choice.value;
+        input.id = `setup-${name}-${choice.value}`;
+        input.checked = choice.value === selected;
+        const body = el('span', 'setup-option-body');
+        const mark = el('span', 'setup-mark');
+        mark.setAttribute('aria-hidden', 'true');
+        const text = el('span', 'setup-option-text');
+        const optionTitle = el('span', 'setup-option-title');
+        optionTitle.textContent = choice.label;
+        const description = el('span', 'setup-option-desc');
+        description.textContent = choice.description;
+        text.append(optionTitle, description);
+        body.append(mark, text);
+        label.append(input, body);
+        options.append(label);
+      }
+      group.append(legend, options);
+      return group;
+    };
+
+    const modeGroup = buildGroup(
+      'setupModeGroup',
+      '对局模式',
+      'mode',
+      MODE_CHOICES.map((choice) => ({ value: choice.value, label: choice.label, description: choice.description })),
+      preset.mode,
+    );
+    const timerGroup = buildGroup(
+      'setupTimerGroup',
+      '每次操作思考时限',
+      'timer',
+      TIMER_CHOICES.map((choice) => ({ value: String(choice.value), label: choice.label, description: choice.description })),
+      String(preset.timer),
+    );
+    const note = el('p', 'setup-note');
+    note.id = 'setupTimerNote';
+    note.textContent = SETUP_NOTE;
+    const actions = el('div', 'setup-actions');
+    const startButton = button('setup-start');
+    startButton.id = 'btnStartGame';
+    startButton.type = 'submit';
+    startButton.textContent = '开始游戏';
+    actions.append(startButton);
+
+    form.append(head, modeGroup, timerGroup, note, actions);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const mode = parseModePreset(String(data.get('mode') ?? '')) ?? DEFAULT_SETUP.mode;
+      const timer = parseTimerPreset(String(data.get('timer') ?? '')) ?? DEFAULT_SETUP.timer;
+      onStart({ mode, timer });
+    });
+    panel.append(form);
+    stage.append(panel);
+    this.mountLogPanel();
+    // 键盘可达：焦点落在当前选中的模式 radio；Tab 到时限组方向键切换，再 Tab 到唯一主按钮回车/空格开始
+    const initial = form.querySelector<HTMLInputElement>('input[name="mode"]:checked');
+    initial?.focus({ preventScroll: true });
   }
 
   /**
@@ -482,9 +627,17 @@ export class Table {
     this.syncSelf(human, view);
     this.syncCenter(view);
     this.syncGrace(view);
-    this.syncBanner(view);
+    this.syncBanner(view.banner);
     this.syncEffect(view);
     this.drawArrows(view);
+  }
+
+  /**
+   * phase44：只刷新倒计时显示（底部提示条 + 选择面板内的时限文案），不做整帧重绘。
+   * 由 main 的 UI 倒计时 ticker 调用；不重建手牌/选将候选，避免打断焦点、悬停与选择状态。
+   */
+  syncTimer(banner: BannerView | undefined): void {
+    this.syncBanner(banner);
   }
 
   /** 追加一条结构化日志（`src/web/log.ts` 的 `LogEntry`）。样式按 `kind` 区分 */
@@ -1150,11 +1303,11 @@ export class Table {
   }
 
   /** 底部提示条：等谁、等什么。文本不变就不重建（倒计时条因此不会重播） */
-  private syncBanner(view: TableView): void {
-    const banner = view.banner;
+  private syncBanner(banner: BannerView | undefined): void {
     if (!banner) {
       this.banner.className = 'banner';
       this.bannerText.textContent = '';
+      this.syncTimerNodes('', undefined);
       this.bannerBar.style.display = 'none';
       this.bannerKey = '';
       return;
@@ -1163,9 +1316,11 @@ export class Table {
     if (this.bannerText.textContent !== banner.text) {
       this.bannerText.textContent = banner.text;
     }
+    // phase44：时限文案独立更新（有限：每秒递减的「剩余 N 秒」；不限时：「不限时」，无进度条）
+    this.syncTimerNodes(banner.countdownLabel ?? '', banner.countdownMs);
     // 只在**换了一条询问**时重播：人类选牌时每一步都会 sync，重播会让倒计时看起来
-    // 永远满格，与 `HumanAgent` 的真实计时脱节
-    const key = banner.countdownMs ? `${banner.tone}|${banner.text}` : '';
+    // 永远满格，与 `HumanAgent` 的真实计时脱节。时限总长也进 key：换档/换询问必重播。
+    const key = banner.countdownMs ? `${banner.tone}|${banner.text}|${banner.countdownMs}` : '';
     if (banner.countdownMs && key !== this.bannerKey) {
       this.bannerBar.style.display = '';
       this.bannerBar.style.animation = 'none';
@@ -1176,6 +1331,17 @@ export class Table {
       this.bannerBar.style.display = 'none';
     }
     this.bannerKey = key;
+  }
+
+  /** phase44：底部提示条与全屏选择面板同步同一份时限文案；不限时只有文字、没有 countdownMs/进度条 */
+  private syncTimerNodes(label: string, countdownMs: number | undefined): void {
+    const kind = countdownMs ? 'finite' : label ? 'unlimited' : 'none';
+    for (const node of [this.bannerTimer, this.chooserTimer]) {
+      if (!node) continue;
+      if (node.textContent !== label) node.textContent = label;
+      node.hidden = label === '';
+      node.dataset.timer = kind;
+    }
   }
 
   /** 短暂效果：伤害/回复飘字 / 判定结论。挂在座位内部（祖先求交时会被跳过） */
