@@ -3,12 +3,10 @@ import {
   CardType, Notify, Player, Role, Suit, landGeneral,
 } from '../src/engine';
 import type { Card } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import { choiceLabel, skillLabel } from '../src/web/names';
-import { askText, narrowRequest } from '../src/web/request';
-import { canConfirmCards, emptyDiscard, toggleDiscardCard } from '../src/web/selection';
+import { formatLog, logEntries } from '../src/shared/log';
+import { choiceLabel, skillLabel } from '../src/shared/names';
+import { askText, narrowRequest } from './support/legacy-prompt-adapter';
 import { makeRoom } from './helpers';
-import { emptyPlay } from '../src/web/selection';
 
 const P = (seat: number, name: string) =>
   new Player(seat, seat, name, 4, {
@@ -129,15 +127,6 @@ describe('M2 批5：中文名、开局摘要、横幅与收窄', () => {
     expect(narrowRequest(Notify.SelectCardsAsked, { player: me, req: { reason: 'zhiheng', candidates: [] } })).toBeUndefined();
     expect(narrowRequest(Notify.SelectCardsAsked, { player: me })).toBeUndefined();
     expect(narrowRequest(Notify.CardsDrawn, { player: me })).toBeUndefined();
-    // 选牌状态
-    let st = emptyDiscard;
-    expect(canConfirmCards(st, 1, 3)).toBe(false);
-    st = toggleDiscardCard(req.candidates, st, req.candidates[0]!);
-    expect(canConfirmCards(st, 1, 3)).toBe(true);
-    const three = [C('a', Suit.Spade, 1), C('b', Suit.Heart, 2), C('c', Suit.Club, 3)];
-    expect(canConfirmCards({ cards: three }, 1, 2)).toBe(false);
-    expect(canConfirmCards({ cards: three }, 1, 3)).toBe(true);
-    expect(emptyPlay.card).toBeNull();
   });
 
   it('8 技能中文日志行、HpLost、反间公开亮牌、仁德暗牌按观察者脱敏、恢复来源；无英文 key/undefined/NaN', () => {

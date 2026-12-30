@@ -13,9 +13,9 @@ import {
   playPhase,
 } from '../src/engine';
 import type { Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
-import { skillLabel } from '../src/web/names';
+import { formatLog, logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
+import { skillLabel } from '../src/shared/names';
 import { makeRoom } from './helpers';
 
 /**

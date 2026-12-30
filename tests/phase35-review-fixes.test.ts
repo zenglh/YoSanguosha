@@ -15,8 +15,8 @@ import {
   landGeneral,
 } from '../src/engine';
 import type { Card } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import { seatFrameFor } from '../src/web/table';
+import { logEntries } from '../src/shared/log';
+import { seatFrameFor } from '../src/web/client/view-model';
 import { give, ofType, scripted, silent, stack, table, used } from './m2-batch6-helpers';
 
 /**

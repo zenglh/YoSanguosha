@@ -32,7 +32,7 @@ import type {
   Presenter,
   UseCardRequest,
 } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 
 interface Note { readonly type: Notify; readonly payload: unknown }
 const makeTable = (count = 2, seed = 1, names?: string[]) => {

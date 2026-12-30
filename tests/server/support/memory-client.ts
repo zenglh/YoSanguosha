@@ -91,7 +91,7 @@ export class MemoryClient {
   }
 
   send(message: Record<string, unknown>): void {
-    this.handle.receive(JSON.stringify({ v: 1, ...message }));
+    this.handle.receive(JSON.stringify({ v: 2, ...message }));
   }
 
   sendMessage(message: Record<string, unknown>): void {

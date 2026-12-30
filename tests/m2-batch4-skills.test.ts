@@ -5,7 +5,7 @@ import {
   buildStandardDeck, canSelectTarget, landGeneral, playPhases, startSession,
 } from '../src/engine';
 import type { Agent, Card, CardChoiceRequest, CardRequest, ChoiceRequest, DiscardRequest, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
 
 interface Note { readonly type: Notify; readonly payload: unknown }
 function table(count = 2, seed = 41) {

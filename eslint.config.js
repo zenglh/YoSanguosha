@@ -47,6 +47,8 @@ const NODE_BUILTINS = [
   'util', 'v8', 'vm', 'wasi', 'worker_threads', 'zlib',
 ];
 
+const WEB_NODE_PATHS = [...NODE_BUILTINS, 'ws'].map((name) => ({ name, message: 'Web 层不得依赖 Node 内置或 ws（phase46）' }));
+
 const RANDOM_SYNTAX = [
   {
     selector: "MemberExpression[object.name='Math'][property.name='random']",
@@ -188,6 +190,59 @@ export default tseslint.config(
       'no-restricted-globals': [
         'error',
         ...DOM_BANNED_GLOBALS.map((name) => ({ name, message: 'server 核心不得使用浏览器 DOM 全局' })),
+      ],
+      'no-restricted-syntax': ['error', ...RANDOM_SYNTAX],
+    },
+  },
+  {
+    // phase46 C2：纯远程 Web 层只依赖 protocol / shared/names / 静态 data JSON / 自身；
+    // 禁 engine/ai/server、Node 内置、ws 与非白名单 shared 策略（旧内嵌生产路径已删除）。
+    files: ['src/web/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: WEB_NODE_PATHS,
+          patterns: [
+            { group: ['**/engine/**', '**/engine', '**/ai/**', '**/ai', '**/server/**', '**/server'], message: 'Web 纯客户端不得依赖 engine/ai/server（phase46）' },
+            { group: ['node:*'], message: 'Web 层不得依赖 Node 内置或 ws' },
+            {
+              group: ['**/shared/log', '**/shared/log.ts', '**/shared/log*', '**/shared/timeout-policy*', '**/shared/game-setup*', '**/shared/judge*'],
+              message: 'Web 仅允许 shared/names 纯标签；日志/托管/游戏设置/判定叙事只在服务端',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // 纯客户端层（src/web/client/**）：无 DOM/window/document/网络/timer/storage/crypto/随机/Node，
+    // 浏览器 API 只允许出现在 transport/、ui/、app.ts（由注入的 scheduler/clock/transport 提供）。
+    files: ['src/web/client/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: WEB_NODE_PATHS,
+          patterns: [
+            { group: ['**/engine/**', '**/engine', '**/ai/**', '**/ai', '**/server/**', '**/server'], message: 'client 纯层不得依赖 engine/ai/server' },
+            { group: ['node:*'], message: 'client 纯层不得依赖 Node 内置或 ws' },
+            {
+              group: ['**/shared/log', '**/shared/log.ts', '**/shared/log*', '**/shared/timeout-policy*', '**/shared/game-setup*', '**/shared/judge*'],
+              message: 'client 纯层仅允许 shared/names 纯标签',
+            },
+            { group: ['**/web/transport/**', '**/web/transport', '**/web/ui/**', '**/web/ui', '**/web/app*', '**/web/remote-main*', '../transport/**', '../transport', '../ui/**', '../ui', '../app', '../app.ts', '../remote-main', '../remote-main.ts'], message: 'client 纯层不得依赖 transport/ui/app（方向只能 app → client）' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...[
+          'window', 'document', 'navigator', 'location', 'localStorage', 'sessionStorage', 'Image', 'Audio',
+          'fetch', 'XMLHttpRequest', 'Worker', 'WebSocket', 'requestAnimationFrame', 'cancelAnimationFrame',
+          'performance', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'setImmediate',
+          'queueMicrotask', 'crypto', 'process', 'Buffer', 'globalThis',
+        ].map((name) => ({ name, message: 'client 纯层不得使用 DOM/浏览器/Node/定时器/随机全局（由注入依赖）' })),
       ],
       'no-restricted-syntax': ['error', ...RANDOM_SYNTAX],
     },

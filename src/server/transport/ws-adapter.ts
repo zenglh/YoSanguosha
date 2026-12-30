@@ -4,15 +4,19 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { handleStaticRequest, resolveStaticRoot } from '../http/static';
 import type { StaticRoot } from '../http/static';
+import { BootstrapGate } from '../http/bootstrap';
 import type { OutboundPort } from '../session/channel';
 import { CloseCode } from '../session/channel';
 import type { Clock, Scheduler } from '../session/clock';
+import { systemClock } from '../session/clock';
 import { SessionHost } from '../session/host';
 
 /**
- * 极薄 loopback HTTP/WS 承载（phase45）：唯一懂 `ws` / `node:http` 的文件。
- * 只绑 `127.0.0.1`、默认端口 0；随机令牌只在 `hello.token` 提交；Host/Origin 精确白名单；
- * `maxPayload=65536`、只文本帧。静态托管仅测试夹具/显式 CLI `--static`，不默认指向仓库 dist。
+ * 极薄 loopback HTTP/WS 承载：唯一懂 `ws` / `node:http` 的文件。
+ * 只绑 `127.0.0.1`、默认端口 0；随机令牌只在 `hello.token` 与同源 `POST /api/bootstrap` 成功响应出现；
+ * Host/Origin 精确白名单；`maxPayload=65536`、只文本帧。
+ * phase46 A 段起：`/healthz` 报协议 2，新增一次性 launch ticket + 按端口 HttpOnly cookie 的 bootstrap；
+ * 静态根仍只由调用方显式给出（产品 CLI main 传 realpath(dist)，测试传 `--static` 夹具）。
  */
 
 export interface LoopbackServerOptions {
@@ -34,6 +38,8 @@ export interface LoopbackServerOptions {
   readonly logError?: (message: string) => void;
   /** ws 传输层未写回字节高水位（超出后让 channel 排队，默认 1 MiB） */
   readonly maxTransportBufferedBytes?: number;
+  /** 一次性 launch ticket 有效期（默认 5 分钟；测试可注入短 TTL，不写普通日志） */
+  readonly launchTicketTtlMs?: number;
 }
 
 export interface LoopbackServer {
@@ -42,6 +48,10 @@ export interface LoopbackServer {
   readonly token: string;
   readonly host: SessionHost;
   readonly staticRoot: string | null;
+  /** 一次性短期启动凭据（只放页面 fragment；不是连接 token；成功 bootstrap 即失效） */
+  readonly launchTicket: string;
+  /** `origin/#launch=<ticket>`（CLI 打开/打印用） */
+  readonly launchUrl: string;
   close(): Promise<void>;
 }
 
@@ -83,6 +93,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
 
   let allowedOrigins = new Set<string>();
   let allowedHosts = new Set<string>();
+  let gate: BootstrapGate | null = null;
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 65536, perMessageDeflate: false });
   wss.on('error', () => {
@@ -110,7 +121,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
         res.end('Method Not Allowed');
         return;
       }
-      const body = Buffer.from(JSON.stringify({ status: 'ok', protocol: 1, version: options.serverVersion ?? '0.1.0' }), 'utf8');
+      const body = Buffer.from(JSON.stringify({ status: 'ok', protocol: 2, version: options.serverVersion ?? '0.1.0' }), 'utf8');
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': String(body.length),
@@ -118,6 +129,36 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
         'X-Content-Type-Options': 'nosniff',
       });
       res.end(method === 'HEAD' ? undefined : body);
+      return;
+    }
+    if (pathname === '/api/bootstrap') {
+      if (method !== 'POST') {
+        res.writeHead(405, {
+          Allow: 'POST',
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          Vary: 'Origin',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(JSON.stringify({ error: 'method-not-allowed' }));
+        return;
+      }
+      if (!gate) {
+        res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Origin' });
+        res.end(JSON.stringify({ error: 'not-ready' }));
+        return;
+      }
+      await gate.handle(req, res);
+      return;
+    }
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
+      res.writeHead(404, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Vary: 'Origin',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(JSON.stringify({ error: 'not-found' }));
       return;
     }
     if (pathname === '/ws') {
@@ -197,7 +238,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
     channelRef = handle.channel;
     ws.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
       if (isBinary) {
-        handle.channel.sendControlFinal({ v: 1, t: 'error', code: 'INVALID_MESSAGE', message: 'binary frames are not supported' });
+        handle.channel.sendControlFinal({ v: 2, t: 'error', code: 'INVALID_MESSAGE', message: 'binary frames are not supported' });
         handle.channel.closeTransport(CloseCode.unsupportedData, 'binary-frame');
         return;
       }
@@ -242,6 +283,14 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
       // 非法 origin 字符串：保留在允许集里也不会匹配任何合法 Origin 头之外的值
     }
   }
+
+  gate = new BootstrapGate({
+    token,
+    port,
+    clock: options.clock ?? systemClock,
+    allowedOrigins,
+    ...(options.launchTicketTtlMs !== undefined ? { ticketTtlMs: options.launchTicketTtlMs } : {}),
+  });
 
   let closing: Promise<void> | null = null;
   const close = (): Promise<void> => {
@@ -290,6 +339,8 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
     token,
     host,
     staticRoot: staticRoot.real,
+    launchTicket: gate.launchTicket,
+    launchUrl: `${canonicalOrigin}/#launch=${gate.launchTicket}`,
     close,
   };
 }

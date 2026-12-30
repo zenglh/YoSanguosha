@@ -7,7 +7,7 @@ import {
 import type {
   Agent, Card, CardChoiceRequest, CardRequest, ChoiceRequest, DiscardRequest, Presenter, UseCardAnswer, UseCardRequest,
 } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 
 /** phase30 批次4 复验退回修复（V1/V2）回归：A 求杀窗口 / B 国色顺手 / C 连弩自身 / D 青釭万箭 / E-G AI 决策 */
 

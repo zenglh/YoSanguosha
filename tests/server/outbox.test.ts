@@ -4,6 +4,7 @@ import type { Card, Player } from '../../src/engine';
 import type { GameEvent, ViewerState } from '../../src/protocol';
 import { OutboxPresenter } from '../../src/server/outbox';
 import { buildOutcome, normalizeGameEvent } from '../../src/server/projection/events';
+import { describeJudge } from '../../src/shared/judge';
 import { ConnectionChannel } from '../../src/server/session/channel';
 import type { OutboundPort } from '../../src/server/session/channel';
 import { DirectRemoteHarness } from './support/direct-remote';
@@ -58,7 +59,7 @@ function sample(): {
   return { h, p0: p0!, p1: p1!, slash, jink, peach, virtual, state };
 }
 
-/** protocol-v1 §6 固定归一路由：覆盖 Notify 的全部 47 个值。 */
+/** protocol-v2 §3 固定归一路由：覆盖 Notify 的全部 47 个值；state-changed 另由 MOTIONS 逐类断言 motion。 */
 const ROUTES: Readonly<Record<string, GameEvent['kind'] | null>> = {
   gameStart: 'game-started',
   gameOver: null,
@@ -107,6 +108,23 @@ const ROUTES: Readonly<Record<string, GameEvent['kind'] | null>> = {
   chained: 'chained',
   guanxingAsked: null,
   died: 'died',
+};
+
+/** 13 类归入 state-changed 的通知对应 motion（CardsObtained 的 amazing_grace 另行断言）。 */
+const MOTIONS: Readonly<Record<string, string>> = {
+  cardsDrawn: 'cards-drawn',
+  cardsDiscarded: 'cards-discarded',
+  cardsObtained: 'cards-obtained',
+  poolLeftover: 'grace-distribution',
+  equipChanged: 'equip-changed',
+  delayedTrickPlaced: 'delayed-trick-placed',
+  delayedTrickMoved: 'delayed-trick-moved',
+  delayedTrickCleared: 'delayed-trick-cleared',
+  nullified: 'nullified',
+  choiceMade: 'choice-made',
+  cardDeclined: 'card-declined',
+  useCardDeclined: 'use-card-declined',
+  skillDeclined: 'skill-declined',
 };
 
 function payloadFor(type: Notify, s: ReturnType<typeof sample>): Record<string, unknown> {
@@ -176,7 +194,7 @@ function payloadFor(type: Notify, s: ReturnType<typeof sample>): Record<string, 
     case Notify.Died:
       return { player: p1, role: 'rebel', thrownCards: [peach], killer: p0, damage: { damage: 2 }, ...raw };
     case Notify.SkillUsed:
-      return { player: p0, skill: 'zhiheng', detail: { count: 3, cards: [slash], secret: RAW }, ...raw };
+      return { ...raw, player: p0, skill: 'zhiheng', detail: { count: 3, cards: [slash], secret: RAW } };
     case Notify.Pindian:
       return { skill: 'tianyi', from: p0, to: p1, fromCard: slash, toCard: jink, success: true, ...raw };
     case Notify.GameStart:
@@ -194,16 +212,21 @@ describe('normalizeGameEvent：47 个 Notify 固定归一路由 + 不发 raw 负
     expect(allValues).toHaveLength(47);
     expect(Object.keys(ROUTES).sort()).toEqual([...allValues].sort());
     const s = sample();
+    const resolve = (id: number) => s.h.room.getCard(id);
+    expect(Object.keys(MOTIONS).sort()).toEqual(allValues.filter((each) => ROUTES[each] === 'state-changed').sort());
     for (const type of allValues) {
       const expected = ROUTES[type]!;
       const payload = payloadFor(type, s);
-      const event = normalizeGameEvent(type, payload, s.state);
+      const event = normalizeGameEvent(type, payload, s.state, resolve);
       if (expected === null) {
         expect(event, type).toBeNull();
         continue;
       }
       expect(event, type).not.toBeNull();
       expect(event!.kind, type).toBe(expected);
+      if (expected === 'state-changed') {
+        expect((event as { motion?: string }).motion, `${type} motion`).toBe(MOTIONS[type]);
+      }
       expect((event as { state: ViewerState }).state, type).toBe(s.state);
       // 任何归一事件都不得夹带原始负载字段/标记/内部键
       const json = JSON.stringify(event);
@@ -218,8 +241,9 @@ describe('normalizeGameEvent：47 个 Notify 固定归一路由 + 不发 raw 负
   it('具体字段归一：turn/phase/cards/伤害/体力/判定/死亡/翻面/横置/技能/拼点', () => {
     const s = sample();
     const { p0, p1, slash, jink, virtual } = s;
+    const resolve = (id: number) => s.h.room.getCard(id);
     const project = (type: Notify, extra: Record<string, unknown> = {}): GameEvent =>
-      normalizeGameEvent(type, { ...payloadFor(type, s), ...extra }, s.state)!;
+      normalizeGameEvent(type, { ...payloadFor(type, s), ...extra }, s.state, resolve)!;
 
     expect(project(Notify.TurnStart)).toMatchObject({ kind: 'turn-started', seat: 1, extra: false, turn: 3 });
     expect(project(Notify.TurnStart, { extra: true })).toMatchObject({ kind: 'turn-started', seat: 1, extra: true });
@@ -232,7 +256,13 @@ describe('normalizeGameEvent：47 个 Notify 固定归一路由 + 不发 raw 负
     expect(used.card.id).toBeLessThan(0);
     expect(used.card.subcards).toHaveLength(2);
     expect(used.card.viewAsSkill).toBe('wusheng');
-    expect(Object.keys(used.card).sort()).toEqual(['id', 'number', 'objectName', 'subcards', 'suit', 'type', 'viewAsSkill']);
+    expect(Object.keys(used.card).sort()).toEqual(['id', 'number', 'objectName', 'subcardViews', 'subcards', 'suit', 'type', 'viewAsSkill']);
+    // v2：虚拟牌公开子牌的五键牌面由权威 Room 实体投影（与 subcards 同长同序、不含嵌套/引擎键）
+    expect(used.card.subcardViews).toEqual([
+      { id: virtual.subcards![0], objectName: 'club_card', suit: 'club', number: 9, type: 'basic' },
+      { id: virtual.subcards![1], objectName: 'diamond_card', suit: 'diamond', number: 4, type: 'basic' },
+    ]);
+    for (const face of used.card.subcardViews!) expect(Object.keys(face).sort()).toEqual(['id', 'number', 'objectName', 'suit', 'type']);
     expect(project(Notify.CardResponded)).toMatchObject({ kind: 'card-responded', seat: 1, fromSeat: 0 });
     expect((project(Notify.CardResponded) as Extract<GameEvent, { kind: 'card-responded' }>).card).toEqual({
       id: slash.id, objectName: 'slash', suit: 'spade', number: 7, type: 'basic',
@@ -257,10 +287,15 @@ describe('normalizeGameEvent：47 个 Notify 固定归一路由 + 不发 raw 负
     expect(project(Notify.JudgeFinished)).toMatchObject({
       kind: 'judge-finished', seat: 0, good: true, reason: 'leiji', pattern: '.|spade', effectiveSuit: 'heart',
       card: { id: slash.id, objectName: 'slash' },
+      verdict: '判定牌 【杀】♥7 → 黑桃，雷击命中',
     });
-    // 判定牌缺失时不伪造 judge-finished（降级 state-changed）
+    // verdict 与日志判定行的 describeJudge 同源（逐字相等，不含「谁 判定：」前缀）
+    expect((project(Notify.JudgeFinished) as { verdict: string }).verdict).toBe(
+      describeJudge({ pattern: '.|spade', good: true, reason: 'leiji', card: slash, effectiveSuit: 'heart' }),
+    );
+    // v2 无无 motion 的 state-changed：判定牌缺失的畸形负载不再伪造事件（返回 null）
     const noJudgeCard = normalizeGameEvent(Notify.JudgeFinished, { who: p0, good: true }, s.state);
-    expect(noJudgeCard).toMatchObject({ kind: 'state-changed' });
+    expect(noJudgeCard).toBeNull();
     expect(project(Notify.Died)).toEqual({ kind: 'died', seat: 1, state: s.state });
     expect(project(Notify.TurnedOver)).toEqual({ kind: 'turned-over', seat: 1, faceDown: true, state: s.state });
     expect(project(Notify.Chained)).toEqual({ kind: 'chained', seat: 1, chained: true, reason: 'iron_chain', state: s.state });
@@ -275,8 +310,15 @@ describe('normalizeGameEvent：47 个 Notify 固定归一路由 + 不发 raw 负
     expect((project(Notify.Pindian, { success: false }) as Extract<GameEvent, { kind: 'pindian' }>).winnerSeat).toBe(1);
 
     for (const type of [Notify.CardsDrawn, Notify.CardsObtained, Notify.CardsDiscarded, Notify.PoolLeftover, Notify.EquipChanged, Notify.DelayedTrickPlaced, Notify.DelayedTrickMoved, Notify.DelayedTrickCleared, Notify.Nullified, Notify.CardDeclined, Notify.UseCardDeclined, Notify.ChoiceMade, Notify.SkillDeclined]) {
-      expect(project(type)).toEqual({ kind: 'state-changed', state: s.state });
+      expect(project(type)).toEqual({ kind: 'state-changed', motion: MOTIONS[type], state: s.state });
     }
+    // 五谷批次：CardsObtained(skill==='amazing_grace') 与 PoolLeftover 归 grace-distribution，其余获得仍 cards-obtained
+    expect(project(Notify.CardsObtained, { skill: 'amazing_grace' })).toEqual({ kind: 'state-changed', motion: 'grace-distribution', state: s.state });
+    expect(project(Notify.PoolLeftover)).toEqual({ kind: 'state-changed', motion: 'grace-distribution', state: s.state });
+    expect(project(Notify.CardsObtained, { skill: 'rende' })).toEqual({ kind: 'state-changed', motion: 'cards-obtained', state: s.state });
+    expect(project(Notify.CardsObtained, { skill: 'amazing_grace_extra' })).toEqual({ kind: 'state-changed', motion: 'cards-obtained', state: s.state });
+    // 未知/未登记通知不伪装成既有 motion：显式抛错（须先增枚举/升版）
+    expect(() => normalizeGameEvent('futureNotify' as Notify, {}, s.state)).toThrow(/unhandled Notify/);
 
     const outcome = buildOutcome({ winners: [p1], turn: 5 }, s.h.room);
     expect(outcome).toEqual({
@@ -342,12 +384,15 @@ describe('OutboxPresenter：同步冻结、非阻塞、GameStart 门控、切面
     const returned = outbox.onNotify(Notify.GameStart, gameStartPayload);
     expect(returned).toBeUndefined();
     expect(capture.frames.map((f) => f.t)).toEqual(['event', 'log']);
-    expect(capture.frames[0]).toMatchObject({ v: 1, t: 'event', seq: 1, event: { kind: 'game-started' } });
-    expect(capture.frames[1]).toMatchObject({ v: 1, t: 'log', seq: 2 });
+    expect(capture.frames[0]).toMatchObject({ v: 2, t: 'event', seq: 1, event: { kind: 'game-started' } });
+    expect(capture.frames[1]).toMatchObject({ v: 2, t: 'log', seq: 2 });
     expect((capture.frames[1]!.entries as unknown[]).length).toBeGreaterThan(0);
     const firstState = (capture.frames[0]!.event as { state: ViewerState }).state;
-    expect(Object.keys(firstState).sort()).toEqual(['hand', 'players', 'turnSeat']);
+    expect(Object.keys(firstState).sort()).toEqual(['hand', 'players', 'turnSeat', 'viewerAttackRange']);
     expect(firstState.turnSeat).toBeNull();
+    expect(firstState.viewerAttackRange).toBe(1); // 观察者攻击范围（无武器默认 1）
+    expect((firstState.players[1] as { distanceFromViewer?: number }).distanceFromViewer).toBe(1); // 存活非本人
+    expect('distanceFromViewer' in firstState.players[0]!).toBe(false); // 本人无自距离
     expect(firstState.hand.map((c) => c.id)).toEqual([s.slash.id, s.jink.id]);
     expect(firstState.players[1]!.role).toBeNull();
     expect(capture.raw.join('\n')).not.toContain(RAW);
@@ -375,6 +420,7 @@ describe('OutboxPresenter：同步冻结、非阻塞、GameStart 门控、切面
     outbox.onNotify(Notify.CardsDrawn, { player: s.p1, cards: [s.peach] });
     const drawEvent = capture.frames[framesBeforeDraw]!.event as Extract<GameEvent, { kind: 'state-changed' }>;
     expect(drawEvent.kind).toBe('state-changed');
+    expect(drawEvent.motion).toBe('cards-drawn');
     expect(drawEvent.state.hand.map((c) => c.id)).toEqual([s.slash.id, s.jink.id]); // 观察者自己的 2 张
     expect(drawEvent.state.players[1]!.handCount).toBe(1);
     expect(JSON.stringify(drawEvent)).not.toContain('peach');

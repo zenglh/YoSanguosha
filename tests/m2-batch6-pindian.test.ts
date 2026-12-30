@@ -4,7 +4,7 @@ import {
   CardType, Event, HandlingMethod, Notify, Phase, Role, Suit, landGeneral,
 } from '../src/engine';
 import type { Agent, Card, CardRequest, Player } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 import { at, give, ofType, scripted, silent, skillOnce, table, used } from './m2-batch6-helpers';
 
 /** 拼点模板 + 驱虎 / 烈刃 / 天义（旧经典 Chibi 2011） */

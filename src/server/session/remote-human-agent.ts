@@ -39,11 +39,15 @@ import type {
   GuanxingPrompt,
   DiscardPrompt,
   UseCardPrompt,
+  ViewAsPlanView,
 } from '../../protocol';
 import type { ConnectionChannel } from './channel';
 import type { Clock, Scheduler, TimerHandle } from './clock';
 import { projectChoiceHint, projectInvokeSkillHint, projectSelectCardsHint } from '../projection/hints';
 import { projectCard } from '../projection/viewer';
+import type { CardResolver } from '../projection/viewer';
+import { activeSkillLabel, buildPromptView } from '../presentation/prompt-view';
+import type { PromptViewPlayer } from '../presentation/prompt-view';
 
 /** 会话被取消（断线/离开/离开/关停）时拒绝引擎待答 Promise 的内部错误。 */
 export class SessionCancelledError extends Error {
@@ -83,11 +87,11 @@ interface Pending {
   readonly reject: (error: unknown) => void;
 }
 
-function respondContextView(ctx: CardRequestContext): RespondContextView {
+function respondContextView(ctx: CardRequestContext, resolve: CardResolver): RespondContextView {
   return {
     kind: ctx.kind,
     ...(ctx.target ? { targetSeat: ctx.target.seat } : {}),
-    ...(ctx.card ? { card: projectCard(ctx.card) } : {}),
+    ...(ctx.card ? { card: projectCard(ctx.card, resolve) } : {}),
     ...(ctx.from ? { fromSeat: ctx.from.seat } : {}),
     ...(ctx.skill !== undefined ? { skill: ctx.skill } : {}),
     ...(ctx.judgePattern !== undefined ? { judgePattern: ctx.judgePattern } : {}),
@@ -102,15 +106,43 @@ interface CardTable {
   readonly map: ReadonlyMap<string, Card>;
 }
 
-function cardTable(cards: readonly Card[]): CardTable {
+function cardTable(cards: readonly Card[], resolve: CardResolver): CardTable {
   const options: OfferedCard[] = [];
   const map = new Map<string, Card>();
   cards.forEach((card, index) => {
     const optionId = `c${index}`;
-    options.push({ optionId, card: projectCard(card) });
+    options.push({ optionId, card: projectCard(card, resolve) });
     map.set(optionId, card);
   });
   return { options, map };
+}
+
+/**
+ * 显式 ViewAs 计划（protocol-v2 §4）：仅负 id 虚拟牌、子牌非空且不重复、能归因 viewAsSkill 或丈八时给出。
+ * `sourceCardIds` 与 `card.subcards` 同序；它们是该人类自己的手牌/装备实体 id（安全公开给本人）。
+ */
+export function viewAsPlanOf(card: Card): ViewAsPlanView | undefined {
+  if (card.id >= 0) return undefined;
+  const subs = Array.isArray(card.subcards) ? card.subcards : [];
+  if (subs.length === 0 || subs.length > 256) return undefined;
+  for (const id of subs) {
+    if (!Number.isInteger(id) || id === 0) return undefined;
+  }
+  if (new Set(subs).size !== subs.length) return undefined;
+  const explicit = typeof card.viewAsSkill === 'string' && card.viewAsSkill.length > 0 ? card.viewAsSkill : undefined;
+  const skill = explicit ?? (card.objectName === 'slash' && subs.length >= 2 ? 'Spear' : undefined);
+  if (!skill) return undefined;
+  return { skill, intent: card.recast === true ? 'recast' : 'use', sourceCardIds: [...subs] };
+}
+
+/** 只取公开座位信息（seat/name/hp/generalId）给提示展示；不包含手牌或任何隐藏对象。 */
+function viewPlayersOf(room: Room): PromptViewPlayer[] {
+  return room.players.map((player) => ({
+    seat: player.seat,
+    name: player.name,
+    hp: player.hp,
+    generalId: typeof player.generalId === 'string' && player.generalId.length > 0 ? player.generalId : null,
+  }));
 }
 
 interface CandidateTable {
@@ -118,17 +150,19 @@ interface CandidateTable {
   readonly list: ReadonlyMap<string, CardCandidate>;
 }
 
-function candidateTable(candidates: readonly CardCandidate[]): CandidateTable {
+function candidateTable(candidates: readonly CardCandidate[], resolve: CardResolver): CandidateTable {
   const out: PlayCandidate[] = [];
   const list = new Map<string, CardCandidate>();
   candidates.forEach((candidate, index) => {
     const optionId = `c${index}`;
     const requiresTargets = candidate.targets.length > 0;
+    const viewAs = viewAsPlanOf(candidate.card);
     out.push({
       optionId,
-      card: projectCard(candidate.card),
+      card: projectCard(candidate.card, resolve),
       requiresTargets,
       minTargets: candidate.minTargets ?? (requiresTargets ? 1 : 0),
+      ...(viewAs ? { viewAs } : {}),
     });
     list.set(optionId, candidate);
   });
@@ -156,11 +190,21 @@ export class RemoteHumanAgent implements Agent {
     return this.disposed;
   }
 
+  private resolveCard(): CardResolver {
+    const room = this.deps.room;
+    return (id: number) => room.getCard(id);
+  }
+
+  private viewPlayers(): PromptViewPlayer[] {
+    return viewPlayersOf(this.deps.room);
+  }
+
   // ── Agent 11 方法 ──────────────────────────────────────────────────────────
 
   askForCard(player: Player, req: CardRequest): Promise<Card | null> {
-    const table = cardTable(req.candidates);
-    const prompt: RespondCardPrompt = {
+    const resolve = this.resolveCard();
+    const table = cardTable(req.candidates, resolve);
+    const core: Omit<RespondCardPrompt, 'view'> = {
       kind: 'respond-card',
       seat: player.seat,
       options: table.options,
@@ -168,9 +212,10 @@ export class RemoteHumanAgent implements Agent {
       pattern: req.pattern,
       promptKey: req.prompt,
       ...(req.from ? { fromSeat: req.from.seat } : {}),
-      ...(req.against ? { againstCard: projectCard(req.against) } : {}),
-      ...(req.context ? { context: respondContextView(req.context) } : {}),
+      ...(req.against ? { againstCard: projectCard(req.against, resolve) } : {}),
+      ...(req.context ? { context: respondContextView(req.context, resolve) } : {}),
     };
+    const prompt: RespondCardPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<Card | null>(
       'respond-card',
       player.seat,
@@ -189,8 +234,8 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForUseCard(player: Player, req: UseCardRequest): Promise<UseCardAnswer | null> {
-    const table = candidateTable(req.candidates);
-    const prompt: UseCardPrompt = {
+    const table = candidateTable(req.candidates, this.resolveCard());
+    const core: Omit<UseCardPrompt, 'view'> = {
       kind: 'use-card',
       seat: player.seat,
       candidates: table.candidates,
@@ -198,6 +243,7 @@ export class RemoteHumanAgent implements Agent {
       ...(req.subject ? { subjectSeat: req.subject.seat } : {}),
       ...(req.allowedTargets ? { allowedTargetSeats: req.allowedTargets.map((each) => each.seat) } : {}),
     };
+    const prompt: UseCardPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<UseCardAnswer | null>(
       'use-card',
       player.seat,
@@ -209,16 +255,20 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForPlayAction(player: Player, req: PlayRequest): Promise<PlayAnswer | null> {
-    const table = candidateTable(req.candidates);
-    const prompt: PlayPrompt = {
+    const table = candidateTable(req.candidates, this.resolveCard());
+    const core: Omit<PlayPrompt, 'view'> = {
       kind: 'play',
       seat: player.seat,
       candidates: table.candidates,
-      activeSkills: (req.activeSkills ?? []).map((option: ActiveSkillOption) => ({ skill: option.skill })),
+      activeSkills: (req.activeSkills ?? []).map((option: ActiveSkillOption) => ({
+        skill: option.skill,
+        label: activeSkillLabel(option.skill),
+      })),
       ...(req.purpose ? { purpose: req.purpose } : {}),
       ...(req.subject ? { subjectSeat: req.subject.seat } : {}),
       ...(req.allowedTargets ? { allowedTargetSeats: req.allowedTargets.map((each) => each.seat) } : {}),
     };
+    const prompt: PlayPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<PlayAnswer | null>(
       'play',
       player.seat,
@@ -230,8 +280,8 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForCards(player: Player, req: SelectCardsRequest): Promise<Card[] | null> {
-    const table = cardTable(req.candidates);
-    const prompt: SelectCardsPrompt = {
+    const table = cardTable(req.candidates, this.resolveCard());
+    const core: Omit<SelectCardsPrompt, 'view'> = {
       kind: 'select-cards',
       seat: player.seat,
       reason: req.reason,
@@ -242,6 +292,7 @@ export class RemoteHumanAgent implements Agent {
       forced: req.forced === true,
       hint: projectSelectCardsHint(req),
     };
+    const prompt: SelectCardsPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<Card[] | null>(
       'select-cards',
       player.seat,
@@ -268,13 +319,14 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForChoice(player: Player, req: ChoiceRequest): Promise<string> {
-    const prompt: ChoicePrompt = {
+    const core: Omit<ChoicePrompt, 'view'> = {
       kind: 'choice',
       seat: player.seat,
       skill: req.skill,
       choices: [...req.choices],
       hint: projectChoiceHint(req),
     };
+    const prompt: ChoicePrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<string>(
       'choice',
       player.seat,
@@ -289,12 +341,13 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForPlayerChosen(player: Player, candidates: Player[], reason: string): Promise<Player | null> {
-    const prompt: ChoosePlayerPrompt = {
+    const core: Omit<ChoosePlayerPrompt, 'view'> = {
       kind: 'choose-player',
       seat: player.seat,
       candidateSeats: candidates.map((each) => each.seat),
       reason,
     };
+    const prompt: ChoosePlayerPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<Player | null>(
       'choose-player',
       player.seat,
@@ -315,7 +368,7 @@ export class RemoteHumanAgent implements Agent {
     candidates: Player[],
     opts: { min: number; max: number; reason: string },
   ): Promise<Player[] | null> {
-    const prompt: ChoosePlayersPrompt = {
+    const core: Omit<ChoosePlayersPrompt, 'view'> = {
       kind: 'choose-players',
       seat: player.seat,
       candidateSeats: candidates.map((each) => each.seat),
@@ -323,6 +376,7 @@ export class RemoteHumanAgent implements Agent {
       max: opts.max,
       reason: opts.reason,
     };
+    const prompt: ChoosePlayersPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<Player[] | null>(
       'choose-players',
       player.seat,
@@ -347,12 +401,13 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForSkillInvoke(player: Player, skill: string, data?: unknown): Promise<boolean> {
-    const prompt: InvokeSkillPrompt = {
+    const core: Omit<InvokeSkillPrompt, 'view'> = {
       kind: 'invoke-skill',
       seat: player.seat,
       skill,
       hint: projectInvokeSkillHint(skill, data),
     };
+    const prompt: InvokeSkillPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<boolean>(
       'invoke-skill',
       player.seat,
@@ -366,9 +421,9 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForDiscard(player: Player, req: DiscardRequest): Promise<Card[]> {
-    const table = cardTable(req.candidates);
+    const table = cardTable(req.candidates, this.resolveCard());
     const allowCancel = req.allowCancel === true;
-    const prompt: DiscardPrompt = {
+    const core: Omit<DiscardPrompt, 'view'> = {
       kind: 'discard',
       seat: player.seat,
       options: table.options,
@@ -378,6 +433,7 @@ export class RemoteHumanAgent implements Agent {
       ...(req.asCard !== undefined ? { asCard: req.asCard } : {}),
       allowCancel,
     };
+    const prompt: DiscardPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<Card[]>(
       'discard',
       player.seat,
@@ -401,8 +457,8 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForCardChosen(player: Player, req: CardChoiceRequest): Promise<Card | null> {
-    const table = cardTable(req.visible);
-    const prompt: ChooseCardPrompt = {
+    const table = cardTable(req.visible, this.resolveCard());
+    const core: Omit<ChooseCardPrompt, 'view'> = {
       kind: 'choose-card',
       seat: player.seat,
       targetSeat: req.target.seat,
@@ -410,6 +466,7 @@ export class RemoteHumanAgent implements Agent {
       handCount: req.handCount,
       reason: req.reason,
     };
+    const prompt: ChooseCardPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<Card | null>(
       'choose-card',
       player.seat,
@@ -431,13 +488,14 @@ export class RemoteHumanAgent implements Agent {
   }
 
   askForGuanxing(player: Player, req: GuanxingRequest): Promise<GuanxingAnswer | null> {
-    const table = cardTable(req.cards);
-    const prompt: GuanxingPrompt = {
+    const table = cardTable(req.cards, this.resolveCard());
+    const core: Omit<GuanxingPrompt, 'view'> = {
       kind: 'guanxing',
       seat: player.seat,
       cards: table.options,
       reason: 'guanxing',
     };
+    const prompt: GuanxingPrompt = { ...core, view: buildPromptView(core, this.viewPlayers()) };
     return this.open<GuanxingAnswer | null>(
       'guanxing',
       player.seat,
@@ -575,7 +633,7 @@ export class RemoteHumanAgent implements Agent {
       pending.deadlineAt = this.deps.clock.now() + timer.timeoutMs;
       pending.timer = this.deps.scheduler.setTimeout(() => this.onTimeout(pending), timer.timeoutMs);
     }
-    channel.pushDisplay({ v: 1, t: 'prompt', requestId: pending.requestId, prompt: pending.prompt, timer });
+    channel.pushDisplay({ v: 2, t: 'prompt', requestId: pending.requestId, prompt: pending.prompt, timer });
   }
 
   private expired(pending: Pending): boolean {
@@ -594,7 +652,7 @@ export class RemoteHumanAgent implements Agent {
     this.clearTimer(pending);
     if (this.active === pending) this.active = null;
     if (!this.disposed) {
-      this.deps.channel.pushDisplay({ v: 1, t: 'promptClosed', requestId: pending.requestId, reason });
+      this.deps.channel.pushDisplay({ v: 2, t: 'promptClosed', requestId: pending.requestId, reason });
     }
     pending.resolve(value);
   }

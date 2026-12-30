@@ -5,8 +5,8 @@ import {
   landGeneral,
 } from '../src/engine';
 import type { Agent, Card, CardChoiceRequest, CardRequest, ChoiceRequest, DiscardRequest, Presenter } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import { askText } from '../src/web/request';
+import { logEntries } from '../src/shared/log';
+import { askText } from './support/legacy-prompt-adapter';
 
 interface Note { readonly type: Notify; readonly payload: unknown }
 function table(count = 2, seed = 5) {

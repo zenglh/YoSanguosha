@@ -10,11 +10,12 @@ import type { RecordedDecision } from './support/protocol-bot';
 import { runDirectGolden } from './support/direct-golden';
 import { DirectRemoteHarness } from './support/direct-remote';
 
-const CARD_VIEW_KEYS = new Set(['id', 'objectName', 'suit', 'number', 'type', 'subcards', 'viewAsSkill', 'recast']);
+const CARD_VIEW_KEYS = new Set(['id', 'objectName', 'suit', 'number', 'type', 'subcards', 'viewAsSkill', 'recast', 'subcardViews']);
 const PLAYER_VIEW_KEYS = [
   'alive', 'buqu', 'chained', 'controller', 'dying', 'equips', 'faceDown', 'generalId', 'handCount',
   'hp', 'isLord', 'judgeZone', 'kingdom', 'maxHp', 'name', 'phase', 'role', 'seat',
-];
+].sort();
+const PLAYER_VIEW_KEYS_WITH_DISTANCE = [...PLAYER_VIEW_KEYS, 'distanceFromViewer'].sort();
 const FORBIDDEN_KEYS = new Set([
   'room', 'agent', 'skills', 'drawPile', 'discardPile', 'rng', 'wrappedCards', 'virtualDelayedReserve',
   'history', 'cardLimitation', 'skippedPhases', 'fixedDistances', 'req', 'request', 'detail', 'data',
@@ -115,8 +116,9 @@ function assertSnapshotPrivacy(snapshot: Snapshot, label: string): { hiddenTotal
   for (const facts of snapshot.players) {
     const viewerSeat = facts.seat;
     const state = snapshot.projections.get(viewerSeat)!;
-    expect(Object.keys(state).sort(), `${label} viewer ${viewerSeat}`).toEqual(['hand', 'players', 'turnSeat']);
+    expect(Object.keys(state).sort(), `${label} viewer ${viewerSeat}`).toEqual(['hand', 'players', 'turnSeat', 'viewerAttackRange'].sort());
     expect(state.turnSeat).toBeNull();
+    expect(typeof state.viewerAttackRange, `${label} viewerAttackRange`).toBe('number');
     expect(state.players.map((p) => p.seat)).toEqual([0, 1, 2, 3, 4]);
     // hand 只有观察者自己的牌，保持顺序
     const self = snapshot.players.find((p) => p.seat === viewerSeat)!;
@@ -129,8 +131,14 @@ function assertSnapshotPrivacy(snapshot: Snapshot, label: string): { hiddenTotal
       if (other.seat !== viewerSeat) for (const id of other.handIds) opponentHandIds.add(id);
     }
     for (const pv of state.players as readonly PlayerView[]) {
-      expect(Object.keys(pv).sort(), `${label} PlayerView keys`).toEqual(PLAYER_VIEW_KEYS);
       const actual = snapshot.players.find((p) => p.seat === pv.seat)!;
+      // v2：仅存活非本人给 distanceFromViewer；本人/阵亡者不出现该键；值是非负整数派生值
+      const expectKeys = actual.alive && actual.seat !== viewerSeat ? PLAYER_VIEW_KEYS_WITH_DISTANCE : PLAYER_VIEW_KEYS;
+      expect(Object.keys(pv).sort(), `${label} PlayerView keys`).toEqual(expectKeys);
+      if (actual.alive && actual.seat !== viewerSeat) {
+        expect(Number.isInteger(pv.distanceFromViewer), `${label} viewer ${viewerSeat} distance seat ${actual.seat}`).toBe(true);
+        expect(pv.distanceFromViewer as number).toBeGreaterThanOrEqual(0);
+      }
       expect(pv.controller).toBe(actual.seat === snapshot.humanSeat ? 'human' : 'ai');
       // 角色可见性：主公 / 观察者自己 / 已阵亡者；其余必须 null（不是占位真值）
       const visible = actual.isLord || actual.seat === viewerSeat || !actual.alive;

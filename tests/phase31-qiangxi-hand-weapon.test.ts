@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { AiAgent } from '../src/ai/ai-agent';
 import { CardType, EquipSlot, Notify, Phase, Role, Suit, landGeneral, playPhases } from '../src/engine';
 import type { Card, SelectCardsRequest } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import { askText } from '../src/web/request';
+import { logEntries } from '../src/shared/log';
+import { askText } from './support/legacy-prompt-adapter';
 import { at, give, ofType, scripted, silent, skillOnce, table, used, wear } from './m2-batch5-helpers';
 
 /** phase31 强袭（旧经典）武器成本补齐：手牌武器也可弃；手牌/装备区武器的范围差异与选择路径。 */

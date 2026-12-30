@@ -3,7 +3,7 @@ import {
   CardType, CardUseReason, EquipSlot, Notify, Phase, Place, Player, Room, Suit, buildStandardDeck, landGeneral,
 } from '../src/engine';
 import type { Agent, Card, ChoiceRequest, DiscardRequest, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
 
 /** 狂骨正式回归（从 tmp/review-phase30/x2/probe-kuanggu-deep 提炼）：击杀回复、上限、距离、死来源、寒冰剑防止。 */
 interface Note { readonly type: Notify; readonly payload: unknown }

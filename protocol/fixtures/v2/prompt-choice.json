@@ -1,0 +1,45 @@
+{
+  "v": 2,
+  "t": "prompt",
+  "seq": 15,
+  "requestId": "p6",
+  "prompt": {
+    "kind": "choice",
+    "seat": 1,
+    "skill": "yinghun",
+    "choices": [
+      "dxt1",
+      "d1tx"
+    ],
+    "hint": {
+      "target": {
+        "kind": "seat",
+        "seat": 0
+      },
+      "x": 2
+    },
+    "view": {
+      "banner": {
+        "text": "英魂：请选择「令目标摸2张牌，然后弃置1张牌」或「令目标摸1张牌，然后弃置2张牌」",
+        "tone": "act"
+      },
+      "cancelAllowed": false,
+      "singleClick": false,
+      "panelTitle": "请选择",
+      "choiceLabels": [
+        {
+          "value": "dxt1",
+          "label": "令目标摸2张牌，然后弃置1张牌"
+        },
+        {
+          "value": "d1tx",
+          "label": "令目标摸1张牌，然后弃置2张牌"
+        }
+      ]
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

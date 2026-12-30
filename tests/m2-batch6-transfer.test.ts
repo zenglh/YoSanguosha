@@ -4,7 +4,7 @@ import {
   CardType, DamageNature, EquipSlot, Notify, Phase, Role, Suit, landGeneral,
 } from '../src/engine';
 import type { Card, Player } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 import { at, give, ofType, scripted, silent, stack, table, used, wear } from './m2-batch6-helpers';
 
 /** 流离（目标重定向）与天香（伤害转移）——旧经典 Chibi 2011 */

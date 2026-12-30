@@ -14,8 +14,8 @@ import {
   Phase,
 } from '../src/engine';
 import type { Agent, Card, ChoiceRequest, DiscardRequest, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
 
 /**
  * 引擎发射点 × 日志成品的集成用例（phase23）：不是手搓负载，而是让真实引擎跑出通知，

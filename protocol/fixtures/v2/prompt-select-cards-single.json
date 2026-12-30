@@ -1,0 +1,50 @@
+{
+  "v": 2,
+  "t": "prompt",
+  "seq": 22,
+  "requestId": "p13",
+  "prompt": {
+    "kind": "select-cards",
+    "seat": 0,
+    "reason": "zhiheng",
+    "options": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      }
+    ],
+    "min": 1,
+    "max": 1,
+    "purpose": "cost",
+    "forced": false,
+    "hint": {},
+    "view": {
+      "banner": {
+        "text": "【制衡】：请选择要弃置的 1 张牌（点击一张合法的原位牌即提交，无需再点确定；取消则不发动且不扣成本）",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": true
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

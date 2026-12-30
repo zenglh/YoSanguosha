@@ -16,7 +16,7 @@ import {
   playPhases,
 } from '../src/engine';
 import type { Card, CardCandidate } from '../src/engine';
-import { askText } from '../src/web/request';
+import { askText } from './support/legacy-prompt-adapter';
 import { give, ofType, scripted, silent, stack, table, used } from './m2-batch6-helpers';
 
 /**
@@ -674,7 +674,7 @@ describe('DL-02 行殇虚拟延时锦囊（断粮兵粮）：Died.thrownCards �
   });
 });
 
-import { logEntries as logEntriesLocal } from '../src/web/log';
+import { logEntries as logEntriesLocal } from '../src/shared/log';
 
 void EquipSlot;
 void Room;

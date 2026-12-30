@@ -1,0 +1,7 @@
+{
+  "v": 2,
+  "t": "promptClosed",
+  "seq": 12,
+  "requestId": "p3",
+  "reason": "timeout"
+}

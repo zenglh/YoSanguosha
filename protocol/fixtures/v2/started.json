@@ -1,0 +1,41 @@
+{
+  "v": 2,
+  "t": "started",
+  "seq": 1,
+  "gameId": "g1",
+  "viewerSeat": 2,
+  "setup": {
+    "mode": "identity5",
+    "timer": 60,
+    "seatCount": 5,
+    "seed": 123,
+    "explicitSeed": true
+  },
+  "players": [
+    {
+      "seat": 0,
+      "name": "电脑0",
+      "controller": "ai"
+    },
+    {
+      "seat": 1,
+      "name": "电脑1",
+      "controller": "ai"
+    },
+    {
+      "seat": 2,
+      "name": "你",
+      "controller": "human"
+    },
+    {
+      "seat": 3,
+      "name": "电脑3",
+      "controller": "ai"
+    },
+    {
+      "seat": 4,
+      "name": "电脑4",
+      "controller": "ai"
+    }
+  ]
+}

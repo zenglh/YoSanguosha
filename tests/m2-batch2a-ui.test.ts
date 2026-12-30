@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CardType, Notify, Place, Player, Role, Suit, landGeneral } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import { skillLabel } from '../src/web/names';
-import { askText } from '../src/web/request';
+import { formatLog, logEntries } from '../src/shared/log';
+import { skillLabel } from '../src/shared/names';
+import { askText } from './support/legacy-prompt-adapter';
 import { makeRoom } from './helpers';
 
 const P = (seat: number, name: string) =>

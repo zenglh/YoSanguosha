@@ -1,0 +1,27 @@
+{
+  "v": 2,
+  "t": "prompt",
+  "seq": 16,
+  "requestId": "p7",
+  "prompt": {
+    "kind": "choose-player",
+    "seat": 0,
+    "candidateSeats": [
+      0,
+      1
+    ],
+    "reason": "leiji",
+    "view": {
+      "banner": {
+        "text": "请选择【雷击】的目标",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

@@ -356,7 +356,13 @@ describe('RemoteHumanAgent：11 类 prompt 的字段投影与答案映射', () =
     const prompt = frame.prompt as Extract<PromptBody, { kind: 'play' }>;
     expect(prompt.kind).toBe('play');
     expect(prompt.seat).toBe(0);
-    expect(prompt.activeSkills).toEqual([{ skill: 'zhiheng' }]);
+    expect(prompt.activeSkills).toEqual([{ skill: 'zhiheng', label: '制衡' }]); // v2：服务端附目录中文名
+    // v2 PromptView：完整中文横幅与交互政策，客户端不跑规则措辞
+    expect(prompt.view).toEqual({
+      banner: { text: '轮到你出牌：选一张牌与目标，或点技能按钮发动技能', tone: 'act' },
+      cancelAllowed: true,
+      singleClick: false,
+    });
     expect(prompt.candidates.map((c) => c.optionId)).toEqual(['c0', 'c1', 'c2']);
     expect(prompt.candidates[0]).toMatchObject({ requiresTargets: true, minTargets: 1 });
     expect(prompt.candidates[0]!.card).toMatchObject({ id: req.candidates[0]!.card.id, objectName: 'slash', suit: 'spade', number: 7, type: 'basic' });
@@ -365,6 +371,16 @@ describe('RemoteHumanAgent：11 类 prompt 的字段投影与答案映射', () =
     expect(virtualView.id).toBeLessThan(0);
     expect(virtualView.subcards).toHaveLength(2);
     expect(virtualView.viewAsSkill).toBe('wusheng');
+    // v2 显式 ViewAs 计划：只给虚拟候选；实体牌候选不带 viewAs；sourceCardIds 与 subcards 同序
+    expect(prompt.candidates[0]!.viewAs).toBeUndefined();
+    expect(prompt.candidates[2]!.viewAs).toEqual({
+      skill: 'wusheng', intent: 'use', sourceCardIds: [...req.candidates[2]!.card.subcards!],
+    });
+    // v2 虚拟候选的子牌牌面五键由权威 Room 实体投影，客户端无需 Room
+    expect(virtualView.subcardViews).toEqual([
+      { id: req.candidates[2]!.card.subcards![0], objectName: 'diamond_card', suit: 'diamond', number: 2, type: 'basic' },
+      { id: req.candidates[2]!.card.subcards![1], objectName: 'club_card', suit: 'club', number: 9, type: 'basic' },
+    ]);
     expect(Object.keys(prompt.candidates[0]!.card).sort()).toEqual(['id', 'number', 'objectName', 'suit', 'type']);
     const requestId = String(frame.requestId);
 
@@ -618,7 +634,7 @@ describe('RemoteHumanAgent：11 类 prompt 的字段投影与答案映射', () =
 
   it('invoke-skill：invoke true/false 原样 boolean（false 不是 null），无 pass；hint 白名单投影 beneficiary', async () => {
     const h = new DirectRemoteHarness({ autoAck: true, timer: { mode: 'unlimited' } });
-    const reqData = { beneficiary: h.human, rawPlayer: h.players[1], nested: { evil: 1 } };
+    const reqData = { beneficiary: h.human, rawPlayer: h.players[1]!, nested: { evil: 1 } };
     const handled = track(h.remote.askForSkillInvoke(h.human, 'bazhen', reqData), h);
     const frame = h.lastPrompt();
     const prompt = frame.prompt as Extract<PromptBody, { kind: 'invoke-skill' }>;
@@ -642,13 +658,15 @@ describe('RemoteHumanAgent：11 类 prompt 的字段投影与答案映射', () =
     const h = new DirectRemoteHarness({ autoAck: true, timer: { mode: 'unlimited' }, seats: 2 });
     const equipA = h.card('Crossbow', 'equip', 1, 'club');
     const equipB = h.card('EightDiagram', 'equip', 2, 'spade');
-    const req: CardChoiceRequest = { target: h.players[1], visible: [equipA, equipB], handCount: 2, reason: 'dismantlement' };
+    const req: CardChoiceRequest = { target: h.players[1]!, visible: [equipA, equipB], handCount: 2, reason: 'dismantlement' };
     const handled = track(h.remote.askForCardChosen(h.human, req), h);
     const frame = h.lastPrompt();
     expect(frame.prompt).toMatchObject({ kind: 'choose-card', seat: 0, targetSeat: 1, handCount: 2, reason: 'dismantlement' });
     expect((frame.prompt as Extract<PromptBody, { kind: 'choose-card' }>).options.map((o) => o.optionId)).toEqual(['c0', 'c1']);
     expect(JSON.stringify(frame)).not.toContain('"hand":');
-    expect(JSON.stringify(frame)).not.toContain('电脑1');
+    // v2：PromptView.banner 可使用公开玩家名（targetSeat 对应的'电脑1'）；隐藏手牌/raw visible 仍绝不出现
+    expect((frame.prompt as Extract<PromptBody, { kind: 'choose-card' }>).view.banner.text).toBe('请从 电脑1 的区域选一张牌');
+    expect(JSON.stringify(frame)).not.toContain('"visible"');
     expect(parseServerMessage(frame).ok).toBe(true);
     const requestId = String(frame.requestId);
     expect(h.remote.handleAnswer(requestId, { kind: 'pass' })).toEqual({ ok: false, code: 'INVALID_ANSWER' });
@@ -764,7 +782,7 @@ describe('RemoteHumanAgent：queryTargets 用引擎 canSelectTarget', () => {
     };
     track(h.remote.askForPlayAction(h.human, req), h);
     const frame = h.lastPrompt();
-    expect(frame.prompt.kind).toBe('play');
+    expect((frame.prompt as { kind: string }).kind).toBe('play');
     const requestId = String(frame.requestId);
     expect(h.remote.handleQueryTargets(requestId, 'c0', [])).toEqual({ ok: false });
     expect(h.remote.handleQueryTargets(requestId, 'c9', [])).toEqual({ ok: false });

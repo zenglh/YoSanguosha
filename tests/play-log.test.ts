@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { AiAgent } from '../src/ai/ai-agent';
 import { CardType, DamageNature, MoveReason, Notify, Player, Role, Room, Suit, startSession } from '../src/engine';
 import type { Card, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
-import { cardLabel, choiceLabel, patternLabel, rankLabel, skillLabel } from '../src/web/names';
+import { formatLog, logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
+import { cardLabel, choiceLabel, patternLabel, rankLabel, skillLabel } from '../src/shared/names';
 
 /**
  * 严格出牌日志的格式单测（phase23）：纯函数、不碰 DOM。

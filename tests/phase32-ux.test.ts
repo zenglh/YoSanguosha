@@ -1,40 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { CardType, Suit } from '../src/engine';
-import type { Card } from '../src/engine';
-import { handHeaderText } from '../src/web/table';
-import type { HandView } from '../src/web/table';
-import { deriveViewAsPlans, enterViewAs, toggleViewAsPick, viewAsStatus } from '../src/web/card-plans';
-import { virtualSourceBadge, virtualSourceLabel } from '../src/web/names';
+import type { CardView, PlayCandidate } from '../src/protocol';
+import { virtualSourceBadge, virtualSourceLabel } from '../src/shared/names';
+import { handHeaderText, type HandView } from '../src/web/client/view-model';
+import { deriveViewAsPlans, enterViewAs, toggleViewAsPick, viewAsStatus } from '../src/web/client/plans';
 
-/** phase32 W 复验 UX-1 / UX-2 的纯函数部分；phase43 起旧「虚拟候选克隆/子牌同步高亮」已改为原位选牌，断言随新正确行为更新 */
+/** phase46 C2 迁移：phase32 的虚拟来源纯文案保留（shared/names）；原位 ViewAs 计划改由 v2 `PlayCandidate.viewAs` 显式驱动。 */
 
-const real = (id: number, objectName: string, suit: Suit, number: number, type: CardType = CardType.Basic): Card => ({
+interface SourceCard {
+  readonly id: number;
+  readonly objectName: string;
+  readonly suit: string;
+  readonly number: number;
+}
+const cards = new Map<number, SourceCard>([
+  [1, { id: 1, objectName: 'jink', suit: 'diamond', number: 11 }],
+  [2, { id: 2, objectName: 'slash', suit: 'spade', number: 8 }],
+  [3, { id: 3, objectName: 'jink', suit: 'spade', number: 9 }],
+  [4, { id: 4, objectName: 'peach', suit: 'heart', number: 13 }],
+  [5, { id: 5, objectName: 'Crossbow', suit: 'diamond', number: 1 }],
+]);
+const resolve = (id: number): SourceCard | undefined => cards.get(id);
+const virtual = (id: number, objectName: string, viewAsSkill: string | undefined, subs: number[]) => ({
   id,
   objectName,
-  suit,
-  number,
-  type,
-});
-const virtual = (id: number, objectName: string, viewAsSkill: string, subs: number[]): Card => ({
-  id,
-  objectName,
-  suit: Suit.NoSuit,
+  suit: 'nosuit',
   number: 0,
-  type: CardType.Trick,
-  viewAsSkill,
+  type: 'trick',
+  ...(viewAsSkill ? { viewAsSkill } : {}),
   subcards: subs,
 });
 
-describe('phase32 UX-2：虚拟候选可见简写角标与手牌头来源区分', () => {
-  const cards = new Map<number, Card>([
-    [1, real(1, 'jink', Suit.Diamond, 11)],
-    [2, real(2, 'slash', Suit.Spade, 8)],
-    [3, real(3, 'jink', Suit.Spade, 9)],
-    [4, real(4, 'peach', Suit.Heart, 13)],
-    [5, real(5, 'Crossbow', Suit.Diamond, 1, CardType.Equip)],
-  ]);
-  const resolve = (id: number): Card | undefined => cards.get(id);
-
+describe('phase32 UX-2：虚拟来源文案保留（shared/names）与手牌头只数真实手牌', () => {
   it('简写角标：国色三张同形虚拟乐各不相同；单子牌/双子牌/无技能来源均可读', () => {
     const g1 = virtual(-1, 'indulgence', 'guose', [1]);
     const g2 = virtual(-2, 'indulgence', 'guose', [5]);
@@ -47,19 +43,23 @@ describe('phase32 UX-2：虚拟候选可见简写角标与手牌头来源区分'
     expect(virtualSourceBadge(lj, resolve)).toBe('乱击·♠8杀+♠9闪');
     expect(virtualSourceBadge(ws, resolve)).toBe('武圣·♥K桃');
     expect(virtualSourceBadge(spear, resolve)).toBe('丈八蛇矛·♠8杀+♠9闪');
-    // 无技能归因的普通虚拟牌走「由 … 转化」；实体牌没有角标
     const plain = { ...virtual(-6, 'slash', '', [4]), viewAsSkill: undefined };
     expect(virtualSourceBadge(plain, resolve)).toBe('由 ♥K桃 转化');
     expect(virtualSourceBadge(cards.get(1)!, resolve)).toBeUndefined();
-    // 完整 tooltip 文本仍保留
     expect(virtualSourceLabel(lj, resolve)).toBe('【乱击】由 【杀】♠8 + 【闪】♠9 转化');
   });
 
-  it('手牌头（phase43）：只数真实手牌，不再出现「另有转化候选/另有装备区牌」等克隆计数', () => {
-    // 新投影下手牌行只含真实手牌；即使旧形状数据里混入虚拟牌/装备克隆也不再被展示层承认
+  it('手牌头（phase43/46）：只数真实手牌，不出现「另有转化候选/另有装备区牌」等克隆计数', () => {
+    const c = (id: number, objectName: string, suit: CardView['suit'], number: number): CardView => ({
+      id,
+      objectName,
+      suit,
+      number,
+      type: 'basic',
+    });
     const hand: HandView[] = [
-      { card: cards.get(2)!, selectable: true, selected: false },
-      { card: cards.get(4)!, selectable: false, selected: false },
+      { card: c(2, 'slash', 'spade', 8), selectable: true, selected: false },
+      { card: c(4, 'peach', 'heart', 13), selectable: false, selected: false },
     ];
     expect(handHeaderText(hand)).toBe('手牌 2');
     expect(handHeaderText([])).toBe('手牌 0');
@@ -67,25 +67,50 @@ describe('phase32 UX-2：虚拟候选可见简写角标与手牌头来源区分'
   });
 });
 
-describe('phase32 UX-1 → phase43：虚拟候选改为实体子牌计划，不再产生克隆节点或重复 selected', () => {
-  it('乱击虚拟【万箭齐发】只派生出一份 sourceIds 计划；点选实体子牌后只有这两张被标记已选', () => {
-    const lj = virtual(-3, 'archery_attack', 'luanji', [2, 3]);
-    const plans = deriveViewAsPlans([{ card: lj, targets: [] }]);
+describe('phase32 UX-1 → phase43/46：原位计划只由显式 viewAs 派生，不再产生克隆节点或重复 selected', () => {
+  it('乱击虚拟【万箭齐发】按 viewAs.sourceCardIds 派生一份计划；点实体子牌后只标这两张；无 viewAs 不猜', () => {
+    const lj: PlayCandidate = {
+      optionId: 'c0',
+      card: {
+        id: -3,
+        objectName: 'archery_attack',
+        suit: 'nosuit',
+        number: 0,
+        type: 'trick',
+        viewAsSkill: 'luanji',
+        subcards: [2, 3],
+        subcardViews: [
+          { id: 2, objectName: 'slash', suit: 'spade', number: 8, type: 'basic' },
+          { id: 3, objectName: 'jink', suit: 'spade', number: 9, type: 'basic' },
+        ],
+      },
+      requiresTargets: true,
+      minTargets: 1,
+      viewAs: { skill: 'luanji', intent: 'use', sourceCardIds: [2, 3] },
+    };
+    const realCard: PlayCandidate = {
+      optionId: 'c1',
+      card: { id: 1, objectName: 'slash', suit: 'spade', number: 8, type: 'basic' },
+      requiresTargets: true,
+      minTargets: 1,
+    };
+    const plans = deriveViewAsPlans([lj]);
     expect(plans).toHaveLength(1);
     expect(plans[0]?.sourceIds).toEqual([2, 3]);
     expect(plans[0]?.skill).toBe('luanji');
-    // 单牌/实体牌不进计划：只有 id<0 且有 subcards 的虚拟转化候选才是结果预览的引用
-    expect(deriveViewAsPlans([{ card: real(1, 'slash', Suit.Spade, 8), targets: [] }])).toEqual([]);
+    expect(deriveViewAsPlans([realCard])).toEqual([]);
+    // 只有旧编码（负 id + subcards），但没有显式 viewAs 的候选不再被猜成计划
+    const guessed = { ...lj, viewAs: undefined };
+    expect(deriveViewAsPlans([guessed])).toEqual([]);
     let state = enterViewAs('luanji');
     state = toggleViewAsPick(plans, state, 2);
     expect([...viewAsStatus(plans, state).picked]).toEqual([2]);
     expect(viewAsStatus(plans, state).matched).toBeUndefined();
     state = toggleViewAsPick(plans, state, 3);
     const status = viewAsStatus(plans, state);
-    expect(status.matched?.candidate.card).toBe(lj);
-    // 真实手牌里的 selected 只来自实体 id 集合：未选的 4 与任何虚拟 id 都不亮
+    expect(status.matched?.candidate.optionId).toBe('c0');
     const handIds = [2, 3, 4];
     expect(handIds.filter((id) => status.picked.has(id))).toEqual([2, 3]);
-    expect(status.picked.has(lj.id)).toBe(false);
+    expect(status.picked.has(-3)).toBe(false);
   });
 });

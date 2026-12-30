@@ -16,10 +16,9 @@ import {
   playPhases,
 } from '../src/engine';
 import type { Card } from '../src/engine';
-import { HumanAgent, forcedFallback } from '../src/web/human-agent';
-import { logEntries } from '../src/web/log';
-import { askText } from '../src/web/request';
-import { cancelEnabledFor } from '../src/web/selection';
+import { ScriptedAgent as HumanAgent, forcedFallback } from './support/scripted-agent';
+import { logEntries } from '../src/shared/log';
+import { askText } from './support/legacy-prompt-adapter';
 import {
   give,
   ofType,
@@ -233,19 +232,6 @@ describe('B2 天香：0 点伤害守卫、无牌来源日志、AI 成本/收益'
 });
 
 describe('W forced 选牌：取消钮禁用 + 明确提示 + 托管按最优顺序自动选择', () => {
-  it('cancelEnabledFor：forced 选牌不可取消；普通选牌/出牌/弃牌/选人/技能询问仍可取消；面板类无取消', () => {
-    expect(cancelEnabledFor('select-cards', true)).toBe(false);
-    expect(cancelEnabledFor('select-cards', false)).toBe(true);
-    expect(cancelEnabledFor('use-card')).toBe(true);
-    expect(cancelEnabledFor('card')).toBe(true);
-    expect(cancelEnabledFor('discard')).toBe(true);
-    expect(cancelEnabledFor('skill-invoke')).toBe(true);
-    expect(cancelEnabledFor('player-chosen')).toBe(true);
-    expect(cancelEnabledFor('players-chosen')).toBe(true);
-    expect(cancelEnabledFor('choice')).toBe(false);
-    expect(cancelEnabledFor('card-chosen')).toBe(false);
-  });
-
   it('forcedFallback：好施强制给一半→先给低值基本牌（杀/闪），桃与锦囊装备后置；拼点目标→亮点数最大的一张', () => {
     const room = new Room({ seed: 1, presenter: { onNotify() {} } });
     const me = room.addPlayer(new Player(0, 0, '你', 4, new AiAgent()));

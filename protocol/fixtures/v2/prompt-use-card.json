@@ -1,0 +1,94 @@
+{
+  "v": 2,
+  "t": "prompt",
+  "seq": 11,
+  "requestId": "p2",
+  "prompt": {
+    "kind": "use-card",
+    "seat": 1,
+    "candidates": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": -4,
+          "objectName": "iron_chain",
+          "suit": "spade",
+          "number": 10,
+          "type": "trick",
+          "subcards": [
+            31
+          ],
+          "viewAsSkill": "lianhuan",
+          "recast": true,
+          "subcardViews": [
+            {
+              "id": 31,
+              "objectName": "slash",
+              "suit": "club",
+              "number": 10,
+              "type": "basic"
+            }
+          ]
+        },
+        "requiresTargets": false,
+        "minTargets": 0,
+        "viewAs": {
+          "skill": "lianhuan",
+          "intent": "recast",
+          "sourceCardIds": [
+            31
+          ]
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": -5,
+          "objectName": "iron_chain",
+          "suit": "spade",
+          "number": 10,
+          "type": "trick",
+          "subcards": [
+            31
+          ],
+          "viewAsSkill": "lianhuan",
+          "subcardViews": [
+            {
+              "id": 31,
+              "objectName": "slash",
+              "suit": "club",
+              "number": 10,
+              "type": "basic"
+            }
+          ]
+        },
+        "requiresTargets": true,
+        "minTargets": 1,
+        "viewAs": {
+          "skill": "lianhuan",
+          "intent": "use",
+          "sourceCardIds": [
+            31
+          ]
+        }
+      }
+    ],
+    "purpose": "luanwu",
+    "subjectSeat": 0,
+    "allowedTargetSeats": [
+      0,
+      2
+    ],
+    "view": {
+      "banner": {
+        "text": "乱武：请对距离你最近的角色（你、电脑2）使用一张【杀】，或点取消（放弃则失去 1 点体力）",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "unlimited"
+  }
+}

@@ -3,7 +3,7 @@ import cardsJson from '../src/data/cards.json';
 import { AiAgent } from '../src/ai/ai-agent';
 import { CardType, Player, Room, Suit } from '../src/engine';
 import type { Card } from '../src/engine';
-import { cardFaceMark, cardLabel, suitRank } from '../src/web/names';
+import { cardFaceMark, cardLabel, suitRank } from '../src/shared/names';
 
 /**
  * phase41：Web 手牌花色/点数角标（纯逻辑，node 环境）。

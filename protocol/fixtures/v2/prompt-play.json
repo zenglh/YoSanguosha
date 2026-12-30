@@ -1,0 +1,124 @@
+{
+  "v": 2,
+  "t": "prompt",
+  "seq": 10,
+  "requestId": "p1",
+  "prompt": {
+    "kind": "play",
+    "seat": 0,
+    "candidates": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": -3,
+          "objectName": "slash",
+          "suit": "nosuitRed",
+          "number": 7,
+          "type": "basic",
+          "subcards": [
+            11,
+            12
+          ],
+          "viewAsSkill": "wusheng",
+          "subcardViews": [
+            {
+              "id": 11,
+              "objectName": "slash",
+              "suit": "heart",
+              "number": 7,
+              "type": "basic"
+            },
+            {
+              "id": 12,
+              "objectName": "jink",
+              "suit": "diamond",
+              "number": 6,
+              "type": "basic"
+            }
+          ]
+        },
+        "requiresTargets": true,
+        "minTargets": 1,
+        "viewAs": {
+          "skill": "wusheng",
+          "intent": "use",
+          "sourceCardIds": [
+            11,
+            12
+          ]
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 21,
+          "objectName": "Crossbow",
+          "suit": "club",
+          "number": 1,
+          "type": "equip"
+        },
+        "requiresTargets": false,
+        "minTargets": 0
+      },
+      {
+        "optionId": "c2",
+        "card": {
+          "id": -6,
+          "objectName": "slash",
+          "suit": "nosuitBlack",
+          "number": 8,
+          "type": "basic",
+          "subcards": [
+            13,
+            14
+          ],
+          "viewAsSkill": "Spear",
+          "subcardViews": [
+            {
+              "id": 13,
+              "objectName": "slash",
+              "suit": "club",
+              "number": 8,
+              "type": "basic"
+            },
+            {
+              "id": 14,
+              "objectName": "jink",
+              "suit": "spade",
+              "number": 9,
+              "type": "basic"
+            }
+          ]
+        },
+        "requiresTargets": true,
+        "minTargets": 1,
+        "viewAs": {
+          "skill": "Spear",
+          "intent": "use",
+          "sourceCardIds": [
+            13,
+            14
+          ]
+        }
+      }
+    ],
+    "activeSkills": [
+      {
+        "skill": "zhiheng",
+        "label": "制衡"
+      }
+    ],
+    "view": {
+      "banner": {
+        "text": "轮到你出牌：选一张牌与目标，或点技能按钮发动技能",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

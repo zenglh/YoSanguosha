@@ -11,9 +11,9 @@ import {
   landGeneral,
 } from '../src/engine';
 import type { Agent, Card, Presenter } from '../src/engine';
-import { describeJudge, formatLog, logEntries } from '../src/web/log';
-import { revealGeneralSub, skillLabel } from '../src/web/names';
-import { HUMAN_TIMEOUT_MS, askText } from '../src/web/request';
+import { describeJudge, formatLog, logEntries } from '../src/shared/log';
+import { revealGeneralSub, skillLabel } from '../src/shared/names';
+import { HUMAN_TIMEOUT_MS, askText } from './support/legacy-prompt-adapter';
 import { makeRoom } from './helpers';
 
 /**

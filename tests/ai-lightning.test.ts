@@ -10,8 +10,8 @@ import {
   Suit,
 } from '../src/engine';
 import type { Agent, Card, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
 
 /**
  * AI 的无懈可击对【闪电】的方向（r4）：

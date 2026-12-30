@@ -15,7 +15,7 @@ import {
   playPhases,
 } from '../src/engine';
 import type { Agent, Card, CardCandidate, GuanxingAnswer, GuanxingRequest, Player, Room } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 import { at, give, ofType, scripted, silent, stack, table, used, wear } from './m2-batch6-helpers';
 import type { Note } from './m2-batch6-helpers';
 

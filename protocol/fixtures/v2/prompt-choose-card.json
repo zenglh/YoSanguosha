@@ -1,0 +1,48 @@
+{
+  "v": 2,
+  "t": "prompt",
+  "seq": 19,
+  "requestId": "p10",
+  "prompt": {
+    "kind": "choose-card",
+    "seat": 0,
+    "targetSeat": 0,
+    "options": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      }
+    ],
+    "handCount": 0,
+    "reason": "amazing_grace",
+    "view": {
+      "banner": {
+        "text": "请在五谷区选择一张亮出的牌",
+        "tone": "act"
+      },
+      "cancelAllowed": false,
+      "singleClick": false,
+      "panelTitle": "选一张牌"
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

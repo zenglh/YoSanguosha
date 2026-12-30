@@ -20,7 +20,7 @@ import {
 } from '../src/engine';
 import type { Card } from '../src/engine';
 import type { Presenter } from '../src/engine/presenter';
-import { HumanAgent, forcedFallback, fallbackCardValue } from '../src/web/human-agent';
+import { ScriptedAgent as HumanAgent, forcedFallback, fallbackCardValue } from './support/scripted-agent';
 import { give, ofType, scripted, silent, stack, table, used, wear } from './m2-batch6-helpers';
 
 /**

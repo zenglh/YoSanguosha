@@ -206,7 +206,7 @@ export class GameSession {
       if (this.remote) this.remote.onAckAdvanced();
     };
     channel.pushDisplay({
-      v: 1,
+      v: 2,
       t: 'started',
       gameId: this.gameId,
       viewerSeat: humanSeat,
@@ -257,8 +257,8 @@ export class GameSession {
     const name = error instanceof Error ? error.name : 'Error';
     this.deps.logError?.(`game ${this.gameId} failed: ${name}`);
     const channel = this.deps.channel;
-    channel.sendControl({ v: 1, t: 'error', code: 'INTERNAL', message: 'internal error' });
-    channel.sendControlFinal({ v: 1, t: 'bye', reason: 'protocol-error', message: 'internal error' });
+    channel.sendControl({ v: 2, t: 'error', code: 'INTERNAL', message: 'internal error' });
+    channel.sendControlFinal({ v: 2, t: 'bye', reason: 'protocol-error', message: 'internal error' });
     this.dispose();
     channel.closeTransport(CloseCode.policy, 'protocol-error');
   }

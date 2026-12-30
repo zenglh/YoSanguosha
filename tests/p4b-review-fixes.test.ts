@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AiAgent } from '../src/ai/ai-agent';
 import { CardType, Notify, Phase, Place, Suit, landGeneral } from '../src/engine';
 import type { Card, Player } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
 import { aiCostPile, askAi, onlyVirtual } from './m2-batch6-helpers';
 import { at, give, silent, stack, table, ofType } from './m2-batch5-helpers';
 

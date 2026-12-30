@@ -6,7 +6,7 @@ import {
 import type {
   Agent, Card, CardChoiceRequest, ChoiceRequest, DiscardRequest, PlayAnswer, PlayRequest, Presenter, SelectCardsRequest, UseCardRequest,
 } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
 
 /** phase31 H1 复审修复：仁德暗牌三视角脱敏 + 公开负载去牌面 + 满血阈值日志；AI 制衡不弃正收益锦囊 */
 

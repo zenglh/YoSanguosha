@@ -19,9 +19,9 @@ import {
 } from '../src/engine';
 import type { Card } from '../src/engine';
 import { obtainCard } from '../src/engine/card-moves';
-import { forcedFallback, HumanAgent } from '../src/web/human-agent';
-import { formatLog, logEntries } from '../src/web/log';
-import { askText } from '../src/web/request';
+import { forcedFallback, ScriptedAgent as HumanAgent } from './support/scripted-agent';
+import { formatLog, logEntries } from '../src/shared/log';
+import { askText } from './support/legacy-prompt-adapter';
 import { give, ofType, scripted, silent, skillOnce, table, used, wear } from './m2-batch6-helpers';
 
 /**

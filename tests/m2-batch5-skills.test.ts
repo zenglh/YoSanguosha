@@ -4,7 +4,7 @@ import {
   CardType, EquipSlot, Notify, Phase, Place, Suit, createGeneralSkill, landGeneral, playPhases,
 } from '../src/engine';
 import type { Card, Player } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 import { activeNames, at, give, ofType, scripted, silent as silentAgent, skillOnce, stack, table, used, wear } from './m2-batch5-helpers';
 
 // ── 制衡 ──────────────────────────────────────────────────────────────────

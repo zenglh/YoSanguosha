@@ -75,11 +75,12 @@ function walkKeys(value: unknown, visit: (key: string, path: string) => void, pa
   }
 }
 
-const CARD_VIEW_KEYS = new Set(['id', 'objectName', 'suit', 'number', 'type', 'subcards', 'viewAsSkill', 'recast']);
+const CARD_VIEW_KEYS = new Set(['id', 'objectName', 'suit', 'number', 'type', 'subcards', 'viewAsSkill', 'recast', 'subcardViews']);
 const PLAYER_VIEW_KEYS = [
   'seat', 'name', 'controller', 'generalId', 'kingdom', 'hp', 'maxHp', 'alive', 'dying',
   'faceDown', 'chained', 'phase', 'handCount', 'equips', 'judgeZone', 'buqu', 'role', 'isLord',
 ].sort();
+const PLAYER_VIEW_KEYS_WITH_DISTANCE = [...PLAYER_VIEW_KEYS, 'distanceFromViewer'].sort();
 function scanWirePrivacy(bot: ProtocolBot): { hiddenRoleStates: number; cardViews: number; logs: number } {
   const outcome = bot.outcome!;
   const revealed = new Map(outcome.revealedRoles.map((row) => [row.seat, row.role]));
@@ -103,13 +104,33 @@ function scanWirePrivacy(bot: ProtocolBot): { hiddenRoleStates: number; cardView
         expect(msg.prompt.cards.length).toBeGreaterThan(0);
         for (const each of msg.prompt.cards) expect(Object.keys(each.card).every((k) => CARD_VIEW_KEYS.has(k))).toBe(true);
       }
+      // v2：每个 prompt 都带服务端生成的中文 view（banner 非空、tone 有限枚举、交互政策布尔）
+      expect(msg.prompt.view.banner.text.length, `prompt ${msg.prompt.kind} view.banner`).toBeGreaterThan(0);
+      expect(['act', 'danger']).toContain(msg.prompt.view.banner.tone);
+      expect(typeof msg.prompt.view.cancelAllowed).toBe('boolean');
+      expect(typeof msg.prompt.view.singleClick).toBe('boolean');
+      if (msg.prompt.kind === 'play') {
+        for (const skill of msg.prompt.activeSkills) expect(skill.label.length).toBeGreaterThan(0);
+      }
+      if (msg.prompt.kind === 'choice') {
+        expect((msg.prompt.view.choiceLabels ?? []).map((row) => row.value)).toEqual([...msg.prompt.choices]);
+        expect(msg.prompt.view.panelTitle).toBeTruthy();
+      }
+      if (msg.prompt.kind === 'choose-card') expect(msg.prompt.view.panelTitle).toBe('选一张牌');
     }
     if (msg.t === 'event') {
       const state: ViewerState = msg.event.state;
-      expect(Object.keys(state).sort()).toEqual(['hand', 'players', 'turnSeat']);
+      expect(Object.keys(state).sort()).toEqual(['hand', 'players', 'turnSeat', 'viewerAttackRange'].sort());
+      expect(typeof state.viewerAttackRange).toBe('number');
       expect(state.players.length).toBeGreaterThanOrEqual(2);
       for (const pv of state.players) {
-        expect(Object.keys(pv).sort()).toEqual(PLAYER_VIEW_KEYS);
+        // v2：仅存活非本人座位带服务端派生的 distanceFromViewer；本人/阵亡者不出现
+        const expectKeys = pv.alive && pv.seat !== bot.viewerSeat ? PLAYER_VIEW_KEYS_WITH_DISTANCE : PLAYER_VIEW_KEYS;
+        expect(Object.keys(pv).sort()).toEqual(expectKeys);
+        if (pv.alive && pv.seat !== bot.viewerSeat) {
+          expect(Number.isInteger(pv.distanceFromViewer)).toBe(true);
+          expect(pv.distanceFromViewer as number).toBeGreaterThanOrEqual(0);
+        }
         const actualRole = revealed.get(pv.seat);
         if (pv.role !== null) {
           // 可见者只能是：主公、观察者自己、已阵亡者
@@ -159,7 +180,7 @@ function scanWirePrivacy(bot: ProtocolBot): { hiddenRoleStates: number; cardView
   return { hiddenRoleStates, cardViews, logs: bot.logs.length };
 }
 
-describe('真实引擎完整局（经 SessionHost + 协议 v1，只读 DTO bot）', () => {
+describe('真实引擎完整局（经 SessionHost + 协议 v2，只读 DTO bot）', () => {
   it('1v1 固定种子 seed=42：选将/出牌/响应/伤害/濒死/终局全部由真实引擎经协议跑完', async () => {
     const { result, bot } = await playServerGame({ mode: '1v1', seed: 42, timer: 30 });
     expect(result.outcome.revealedRoles.map((r) => r.seat)).toEqual([0, 1]);

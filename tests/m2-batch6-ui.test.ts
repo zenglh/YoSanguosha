@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { AiAgent } from '../src/ai/ai-agent';
 import { CardType, Notify, Player, Room, Suit } from '../src/engine';
-import { HumanAgent } from '../src/web/human-agent';
-import { logEntries } from '../src/web/log';
-import { cardLabel, skillLabel } from '../src/web/names';
-import { askText } from '../src/web/request';
+import { ScriptedAgent as HumanAgent } from './support/scripted-agent';
+import { logEntries } from '../src/shared/log';
+import { cardLabel, skillLabel } from '../src/shared/names';
+import { askText } from './support/legacy-prompt-adapter';
 
 /** 批次 6 界面文案、横幅、日志脱敏与人类强制选牌托管的纯函数测试（真实 DOM 呈现另见 tmp/m2-batch6/evidence） */
 

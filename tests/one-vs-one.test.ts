@@ -15,8 +15,8 @@ import {
   startSession,
 } from '../src/engine';
 import type { Card, ChoiceRequest, GameOverStruct, Presenter } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
 
 /**
  * 修订后 M0：1v1 人机验收的引擎侧自动化（phase23）。

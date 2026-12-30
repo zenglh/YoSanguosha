@@ -4,7 +4,7 @@ import {
   CardType, EquipSlot, Notify, Phase, Role, Suit, cardDefOf, landGeneral,
 } from '../src/engine';
 import type { Agent, Card, Player, UseCardAnswer, UseCardRequest } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 import { at, give, ofType, scripted, silent, skillOnce, stack, table, used, wear } from './m2-batch6-helpers';
 
 /** 貂蝉 · 离间 与 贾诩 · 乱武（限定技）——旧经典 Chibi 2011 */

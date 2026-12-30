@@ -1,5 +1,6 @@
 /**
- * 协议 v1 手写运行时守卫（phase45）。封闭形状：未知键 / 缺必填 / 错类型 / 非有限数 / 超限数组一律拒绝。
+ * 协议 v2 手写运行时守卫（phase46）。封闭形状：未知键 / 缺必填 / 错类型 / 非有限数 / 超限数组一律拒绝。
+ * 只接受 v2；v1 或未知版本由 versionAndType 回 UNSUPPORTED_VERSION，不保留双解析。
  * 纯 TypeScript：不 import engine/ai/web/server/shared/Node/DOM，无 I/O、无随机、无定时器。
  *
  * 第一层只做版本、类型、未知键、必填、类型、数组上限、ID 模式；候选/目标是否属于当前局面、
@@ -18,11 +19,15 @@ import type {
   PromptBody,
   PromptHint,
   PromptTimer,
+  PromptView,
   RespondContextView,
   ServerMessage,
+  StateChangeMotion,
+  SubcardView,
+  ViewAsPlanView,
   ViewerState,
 } from './types';
-import { BYE_REASONS, ERROR_CODES, PROTOCOL_VERSION } from './types';
+import { BYE_REASONS, ERROR_CODES, PROMPT_TONES, PROTOCOL_VERSION, STATE_CHANGE_MOTIONS } from './types';
 
 export interface ParseSuccess<T> {
   readonly ok: true;
@@ -70,6 +75,8 @@ const DEBUG_PLAYERS = new Set([2, 5, 6, 7, 8]);
 const CLIENT_KINDS = new Set(['web', 'godot', 'test']);
 const CONTROLLERS = new Set(['human', 'ai']);
 const CLIENT_COMMANDS = new Set(['hello', 'start', 'answer', 'cancel', 'ack', 'queryTargets', 'restart', 'leave', 'resume']);
+const MOTIONS = new Set<string>(STATE_CHANGE_MOTIONS);
+const TONES = new Set<string>(PROMPT_TONES);
 const ANSWER_KINDS = new Set([
   'pass', 'skill', 'use', 'card', 'cards', 'choice', 'seat', 'seats', 'invoke', 'hidden-hand', 'guanxing',
 ]);
@@ -188,7 +195,7 @@ function versionAndType(raw: unknown): Obj {
   if (has(value, 'v') && typeof value.v === 'number' && Number.isInteger(value.v) && value.v !== PROTOCOL_VERSION) {
     fail(`unsupported protocol version`, 'UNSUPPORTED_VERSION');
   }
-  if (value.v !== PROTOCOL_VERSION) fail('frame.v must be integer 1');
+  if (value.v !== PROTOCOL_VERSION) fail('frame.v must be integer 2');
   if (typeof value.t !== 'string') fail('frame.t must be string');
   return value;
 }
@@ -197,7 +204,7 @@ function versionAndType(raw: unknown): Obj {
 
 function cardView(value: unknown, label: string, code?: ErrorCode): void {
   const card = obj(value, label, code);
-  closed(card, ['id', 'objectName', 'suit', 'number', 'type'], ['subcards', 'viewAsSkill', 'recast'], label, code);
+  closed(card, ['id', 'objectName', 'suit', 'number', 'type'], ['subcards', 'viewAsSkill', 'recast', 'subcardViews'], label, code);
   const cardId = int(card.id, `${label}.id`, { code });
   if (cardId === 0) fail(`${label}.id must be non-zero (entity >= 1, virtual < 0)`, code);
   str(card.objectName, `${label}.objectName`, { min: 1, code });
@@ -213,6 +220,24 @@ function cardView(value: unknown, label: string, code?: ErrorCode): void {
   }
   if (has(card, 'viewAsSkill')) str(card.viewAsSkill, `${label}.viewAsSkill`, { code });
   if (has(card, 'recast')) bool(card.recast, `${label}.recast`, code);
+  if (has(card, 'subcardViews')) {
+    if (!has(card, 'subcards')) fail(`${label}.subcardViews requires subcards`, code);
+    const views = array(card.subcardViews, `${label}.subcardViews`, { code });
+    const subs = card.subcards as readonly number[];
+    if (views.length !== subs.length) fail(`${label}.subcardViews length must match subcards`, code);
+    views.forEach((each, index) => {
+      const rowLabel = `${label}.subcardViews[${index}]`;
+      const sub = obj(each, rowLabel, code);
+      closed(sub, ['id', 'objectName', 'suit', 'number', 'type'], [], rowLabel, code);
+      const subId = int(sub.id, `${rowLabel}.id`, { code });
+      if (subId === 0) fail(`${rowLabel}.id must be non-zero`, code);
+      if (subId !== subs[index]) fail(`${rowLabel}.id must match subcards order`, code);
+      str(sub.objectName, `${rowLabel}.objectName`, { min: 1, code });
+      enumOf(sub.suit, SUITS, `${rowLabel}.suit`, code);
+      int(sub.number, `${rowLabel}.number`, { code });
+      enumOf(sub.type, CARD_TYPES, `${rowLabel}.type`, code);
+    });
+  }
 }
 
 function offeredCard(value: unknown, label: string, code?: ErrorCode): void {
@@ -309,18 +334,81 @@ function respondContext(value: unknown, label: string, code?: ErrorCode): void {
 
 function playCandidate(value: unknown, label: string, code?: ErrorCode): void {
   const candidate = obj(value, label, code);
-  closed(candidate, ['optionId', 'card', 'requiresTargets', 'minTargets'], [], label, code);
+  closed(candidate, ['optionId', 'card', 'requiresTargets', 'minTargets'], ['viewAs'], label, code);
   optionId(candidate.optionId, `${label}.optionId`, code);
   cardView(candidate.card, `${label}.card`, code);
   bool(candidate.requiresTargets, `${label}.requiresTargets`, code);
   int(candidate.minTargets, `${label}.minTargets`, { min: 0, max: MAX_ARRAY, code });
+  if (has(candidate, 'viewAs')) {
+    const plan = obj(candidate.viewAs, `${label}.viewAs`, code);
+    closed(plan, ['skill', 'intent', 'sourceCardIds'], [], `${label}.viewAs`, code);
+    const skill = str(plan.skill, `${label}.viewAs.skill`, { min: 1, max: 64, code });
+    enumOf(plan.intent, ['use', 'recast'], `${label}.viewAs.intent`, code);
+    const ids = array(plan.sourceCardIds, `${label}.viewAs.sourceCardIds`, { min: 1, max: MAX_ARRAY, code });
+    const seen = new Set<number>();
+    for (const each of ids) {
+      const value = int(each, `${label}.viewAs.sourceCardIds[]`, { code });
+      if (value === 0) fail(`${label}.viewAs.sourceCardIds[] must be non-zero`, code);
+      if (seen.has(value)) fail(`${label}.viewAs.sourceCardIds: duplicate id`, code);
+      seen.add(value);
+    }
+    const card = candidate.card as Obj;
+    if ((card.id as number) >= 0) fail(`${label}.viewAs is only allowed on virtual cards`, code);
+    const subcards = has(card, 'subcards') ? (card.subcards as readonly number[]) : [];
+    if (subcards.length === 0) fail(`${label}.viewAs requires card.subcards`, code);
+    if (subcards.length !== ids.length) fail(`${label}.viewAs.sourceCardIds length must match card.subcards`, code);
+    ids.forEach((each, index) => {
+      if (each !== subcards[index]) fail(`${label}.viewAs.sourceCardIds must follow card.subcards order`, code);
+    });
+    const explicit = has(card, 'viewAsSkill') && typeof card.viewAsSkill === 'string' && card.viewAsSkill.length > 0 ? card.viewAsSkill : undefined;
+    const expectedSkill = explicit ?? 'Spear';
+    if (skill !== expectedSkill) fail(`${label}.viewAs.skill must match card.viewAsSkill (or Spear)`, code);
+    const expectedIntent = card.recast === true ? 'recast' : 'use';
+    if (plan.intent !== expectedIntent) fail(`${label}.viewAs.intent must follow card.recast`, code);
+  }
+}
+
+function promptView(value: unknown, label: string, prompt: Obj, kind: string, code?: ErrorCode): void {
+  const view = obj(value, label, code);
+  if (kind === 'choice') {
+    closed(view, ['banner', 'cancelAllowed', 'singleClick', 'choiceLabels'], ['panelTitle'], label, code);
+  } else {
+    closed(view, ['banner', 'cancelAllowed', 'singleClick'], ['panelTitle'], label, code);
+  }
+  const banner = obj(view.banner, `${label}.banner`, code);
+  closed(banner, ['text', 'tone'], [], `${label}.banner`, code);
+  str(banner.text, `${label}.banner.text`, { min: 1, max: MAX_STRING, code });
+  enumOf(banner.tone, TONES, `${label}.banner.tone`, code);
+  bool(view.cancelAllowed, `${label}.cancelAllowed`, code);
+  bool(view.singleClick, `${label}.singleClick`, code);
+  if (has(view, 'panelTitle')) str(view.panelTitle, `${label}.panelTitle`, { min: 1, max: 128, code });
+  if (kind === 'choice') {
+    const labels = array(view.choiceLabels, `${label}.choiceLabels`, { code });
+    const choices = prompt.choices as readonly string[];
+    if (labels.length !== choices.length) fail(`${label}.choiceLabels length must match choices`, code);
+    const seenValues = new Set<string>();
+    const seenLabels = new Set<string>();
+    labels.forEach((each, index) => {
+      const rowLabel = `${label}.choiceLabels[${index}]`;
+      const row = obj(each, rowLabel, code);
+      closed(row, ['value', 'label'], [], rowLabel, code);
+      const value = str(row.value, `${rowLabel}.value`, { code });
+      const text = str(row.label, `${rowLabel}.label`, { min: 1, max: 128, code });
+      if (value !== choices[index]) fail(`${rowLabel}.value must match choices order`, code);
+      if (seenValues.has(value)) fail(`${label}.choiceLabels: duplicate value`, code);
+      if (seenLabels.has(text)) fail(`${label}.choiceLabels: duplicate label`, code);
+      seenValues.add(value);
+      seenLabels.add(text);
+    });
+  }
 }
 
 function promptBody(value: unknown, label: string, code?: ErrorCode): void {
   const prompt = obj(value, label, code);
   const kind = str(prompt.kind, `${label}.kind`, { min: 1, code });
-  const base = ['kind', 'seat'];
+  const base = ['kind', 'seat', 'view'];
   seatInt(prompt.seat, `${label}.seat`, code);
+  const view = (): void => promptView(prompt.view, `${label}.view`, prompt, kind, code);
   switch (kind) {
     case 'play': {
       closed(prompt, [...base, 'candidates', 'activeSkills'], ['purpose', 'subjectSeat', 'allowedTargetSeats'], label, code);
@@ -330,14 +418,16 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       const seen = new Set<string>();
       skills.forEach((each, index) => {
         const option = obj(each, `${label}.activeSkills[${index}]`, code);
-        closed(option, ['skill'], [], `${label}.activeSkills[${index}]`, code);
+        closed(option, ['skill', 'label'], [], `${label}.activeSkills[${index}]`, code);
         const name = str(option.skill, `${label}.activeSkills[${index}].skill`, { min: 1, code });
+        str(option.label, `${label}.activeSkills[${index}].label`, { min: 1, max: 128, code });
         if (seen.has(name)) fail(`${label}.activeSkills: duplicate skill`, code);
         seen.add(name);
       });
       if (has(prompt, 'purpose')) enumOf(prompt.purpose, ['collateral', 'blade', 'luanwu'], `${label}.purpose`, code);
       optionalSeat(prompt, 'subjectSeat', label, code);
       if (has(prompt, 'allowedTargetSeats')) seatArray(prompt.allowedTargetSeats, `${label}.allowedTargetSeats`, { code });
+      view();
       return;
     }
     case 'use-card': {
@@ -347,6 +437,7 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       if (has(prompt, 'purpose')) enumOf(prompt.purpose, ['collateral', 'blade', 'luanwu'], `${label}.purpose`, code);
       optionalSeat(prompt, 'subjectSeat', label, code);
       if (has(prompt, 'allowedTargetSeats')) seatArray(prompt.allowedTargetSeats, `${label}.allowedTargetSeats`, { code });
+      view();
       return;
     }
     case 'respond-card': {
@@ -358,6 +449,7 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       optionalSeat(prompt, 'fromSeat', label, code);
       if (has(prompt, 'againstCard')) cardView(prompt.againstCard, `${label}.againstCard`, code);
       if (has(prompt, 'context')) respondContext(prompt.context, `${label}.context`, code);
+      view();
       return;
     }
     case 'select-cards': {
@@ -370,6 +462,7 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       if (has(prompt, 'purpose')) enumOf(prompt.purpose, ['cost', 'pick', 'give'], `${label}.purpose`, code);
       bool(prompt.forced, `${label}.forced`, code);
       promptHint(prompt.hint, `${label}.hint`, code);
+      view();
       return;
     }
     case 'discard': {
@@ -380,6 +473,7 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       if (has(prompt, 'purpose')) enumOf(prompt.purpose, ['viewAs'], `${label}.purpose`, code);
       if (has(prompt, 'asCard')) str(prompt.asCard, `${label}.asCard`, { code });
       bool(prompt.allowCancel, `${label}.allowCancel`, code);
+      view();
       return;
     }
     case 'choice': {
@@ -388,12 +482,14 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       const choices = array(prompt.choices, `${label}.choices`, { code });
       choices.forEach((each, index) => str(each, `${label}.choices[${index}]`, { code }));
       promptHint(prompt.hint, `${label}.hint`, code);
+      view();
       return;
     }
     case 'choose-player': {
       closed(prompt, [...base, 'candidateSeats', 'reason'], [], label, code);
       seatArray(prompt.candidateSeats, `${label}.candidateSeats`, { code });
       str(prompt.reason, `${label}.reason`, { code });
+      view();
       return;
     }
     case 'choose-players': {
@@ -403,12 +499,14 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       const max = int(prompt.max, `${label}.max`, { min: 0, max: MAX_ARRAY, code });
       if (min > max) fail(`${label}: min greater than max`, code);
       str(prompt.reason, `${label}.reason`, { code });
+      view();
       return;
     }
     case 'invoke-skill': {
       closed(prompt, [...base, 'skill', 'hint'], [], label, code);
       str(prompt.skill, `${label}.skill`, { code });
       promptHint(prompt.hint, `${label}.hint`, code);
+      view();
       return;
     }
     case 'choose-card': {
@@ -417,12 +515,14 @@ function promptBody(value: unknown, label: string, code?: ErrorCode): void {
       offeredList(prompt.options, `${label}.options`, code);
       int(prompt.handCount, `${label}.handCount`, { min: 0, max: MAX_ARRAY, code });
       str(prompt.reason, `${label}.reason`, { code });
+      view();
       return;
     }
     case 'guanxing': {
       closed(prompt, [...base, 'cards', 'reason'], [], label, code);
       offeredList(prompt.cards, `${label}.cards`, code);
       if (prompt.reason !== 'guanxing') fail(`${label}.reason: expected "guanxing"`, code);
+      view();
       return;
     }
     default:
@@ -452,7 +552,7 @@ function playerView(value: unknown, label: string, code?: ErrorCode): void {
       'seat', 'name', 'controller', 'generalId', 'kingdom', 'hp', 'maxHp', 'alive', 'dying',
       'faceDown', 'chained', 'phase', 'handCount', 'equips', 'judgeZone', 'buqu', 'role', 'isLord',
     ],
-    [],
+    ['distanceFromViewer'],
     label,
     code,
   );
@@ -482,16 +582,18 @@ function playerView(value: unknown, label: string, code?: ErrorCode): void {
   buqu.forEach((each, index) => cardView(each, `${label}.buqu[${index}]`, code));
   if (player.role !== null) enumOf(player.role, ROLES, `${label}.role`, code);
   bool(player.isLord, `${label}.isLord`, code);
+  if (has(player, 'distanceFromViewer')) int(player.distanceFromViewer, `${label}.distanceFromViewer`, { min: 0, max: 99, code });
 }
 
 function viewerState(value: unknown, label: string, code?: ErrorCode): void {
   const state = obj(value, label, code);
-  closed(state, ['turnSeat', 'players', 'hand'], [], label, code);
+  closed(state, ['turnSeat', 'players', 'hand'], ['viewerAttackRange'], label, code);
   if (state.turnSeat !== null) seatInt(state.turnSeat, `${label}.turnSeat`, code);
   const players = array(state.players, `${label}.players`, { max: MAX_SEATS, code });
   players.forEach((each, index) => playerView(each, `${label}.players[${index}]`, code));
   const hand = array(state.hand, `${label}.hand`, { code });
   hand.forEach((each, index) => cardView(each, `${label}.hand[${index}]`, code));
+  if (has(state, 'viewerAttackRange')) int(state.viewerAttackRange, `${label}.viewerAttackRange`, { min: 0, max: 99, code });
 }
 
 function gameEvent(value: unknown, label: string, code?: ErrorCode): void {
@@ -575,10 +677,11 @@ function gameEvent(value: unknown, label: string, code?: ErrorCode): void {
       int(event.amount, `${label}.amount`, { code });
       return;
     case 'judge-finished':
-      withState(['seat', 'card', 'good'], ['reason', 'pattern', 'effectiveSuit']);
+      withState(['seat', 'card', 'good', 'verdict'], ['reason', 'pattern', 'effectiveSuit']);
       seatInt(event.seat, `${label}.seat`, code);
       cardView(event.card, `${label}.card`, code);
       bool(event.good, `${label}.good`, code);
+      str(event.verdict, `${label}.verdict`, { min: 1, max: MAX_STRING, code });
       if (has(event, 'reason')) str(event.reason, `${label}.reason`, { code });
       if (has(event, 'pattern')) str(event.pattern, `${label}.pattern`, { code });
       if (has(event, 'effectiveSuit')) enumOf(event.effectiveSuit, SUITS, `${label}.effectiveSuit`, code);
@@ -609,7 +712,8 @@ function gameEvent(value: unknown, label: string, code?: ErrorCode): void {
       if (event.winnerSeat !== null) seatInt(event.winnerSeat, `${label}.winnerSeat`, code);
       return;
     case 'state-changed':
-      withState([]);
+      withState(['motion']);
+      enumOf(event.motion, MOTIONS, `${label}.motion`, code);
       return;
     default:
       fail(`${label}.kind: unknown event kind`, code);
@@ -795,7 +899,7 @@ function serverFrame(frame: Obj): ServerMessage {
   switch (t) {
     case 'hello': {
       closed(frame, ['v', 't', 'protocol', 'serverVersion', 'connectionId', 'resumable'], [], 'hello');
-      if (frame.protocol !== PROTOCOL_VERSION) fail('hello.protocol must be 1');
+      if (frame.protocol !== PROTOCOL_VERSION) fail('hello.protocol must be 2');
       str(frame.serverVersion, 'hello.serverVersion');
       id(frame.connectionId, 'hello.connectionId');
       if (frame.resumable !== false) fail('hello.resumable must be false');
@@ -918,5 +1022,5 @@ type _CheckPrompt = PromptBody['kind'] extends never ? never : true;
 type _CheckAnswer = Answer['kind'] extends never ? never : true;
 type _CheckEvent = GameEvent['kind'] extends never ? never : true;
 type _CheckHint = PromptHint extends Record<string, HintValue> ? true : never;
-type _CheckView = [ViewerState, PlayerView, CardView, LogEntry, OutcomeView, RespondContextView, PromptTimer];
+type _CheckView = [ViewerState, PlayerView, CardView, SubcardView, LogEntry, OutcomeView, RespondContextView, PromptTimer, PromptView, ViewAsPlanView, StateChangeMotion];
 export type GuardTypeChecks = [_CheckPrompt, _CheckAnswer, _CheckEvent, _CheckHint, _CheckView];

@@ -3,7 +3,6 @@ import rawEquips from '../data/equips.json';
 import rawGenerals from '../data/generals.json';
 import rawSkills from '../data/skills.json';
 import rawVirtualCards from '../data/virtual-cards.json';
-import type { Card, Player } from '../engine';
 
 /**
  * 给人看的名字。**纯查表 + 纯函数，不碰 DOM**——日志（`log.ts`）、提示条（`request.ts`）、
@@ -53,7 +52,7 @@ export function generalName(objectName: string): string {
  * 终局揭晓一行的副标题：武将中文名 + 该角色**本局实际的体力上限**。
  * 不用 `generalOf(...).maxHp`——主公身份有 +1（例如主公马超 5 体力），数据表里的只是基础值。
  */
-export function revealGeneralSub(player: Pick<Player, 'generalId' | 'maxHp'>): string {
+export function revealGeneralSub(player: { readonly generalId: string | null | undefined; readonly maxHp: number }): string {
   const name = player.generalId ? GENERAL_NAME.get(player.generalId) : undefined;
   return name ? `${name} · ${player.maxHp} 体力` : '—';
 }
@@ -111,7 +110,7 @@ export interface CardFaceMark {
  * 越界点数同样不标。
  */
 export function cardFaceMark(
-  card: Pick<Card, 'id' | 'suit' | 'number'>,
+  card: { readonly id: number; readonly suit: string; readonly number: number },
 ): CardFaceMark | undefined {
   if (card.id < 0) return undefined;
   const info = SUIT_MARK_INFO[card.suit];
@@ -127,7 +126,7 @@ export function cardFaceMark(
 }
 
 /** 花色 + 点数，如 `♠7`、`♥Q`；无花色的（虚拟牌/无花色牌）返回空串 */
-export function suitRank(card: Pick<Card, 'suit' | 'number'>): string {
+export function suitRank(card: { readonly suit: string; readonly number: number }): string {
   const symbol = SUIT_SYMBOL[card.suit];
   return symbol ? `${symbol}${rankLabel(card.number)}` : '';
 }
@@ -135,7 +134,7 @@ export function suitRank(card: Pick<Card, 'suit' | 'number'>): string {
 /**
  * 一张牌的中文写法：`【杀】♠7`。虚拟牌（`id < 0`）的聚合花色点数没有牌面意义，只写牌名。
  */
-export function cardLabel(card: Pick<Card, 'objectName' | 'suit' | 'number'> & { id?: number }): string {
+export function cardLabel(card: { readonly objectName: string; readonly suit: string; readonly number: number; readonly id?: number }): string {
   const name = `【${cardName(card.objectName)}】`;
   if (card.id !== undefined && card.id < 0) return name;
   return `${name}${suitRank(card)}`;
@@ -148,8 +147,8 @@ export function cardLabel(card: Pick<Card, 'objectName' | 'suit' | 'number'> & {
  * 例：`【乱击】由 【杀】♠8 + 【闪】♠9 转化`；丈八（无 viewAsSkill）写「丈八蛇矛」。
  */
 export function virtualSourceLabel(
-  card: Pick<Card, 'id' | 'objectName' | 'viewAsSkill' | 'subcards' | 'recast'>,
-  resolve: (id: number) => Pick<Card, 'objectName' | 'suit' | 'number' | 'id'> | undefined,
+  card: { readonly id: number; readonly objectName: string; readonly viewAsSkill?: string; readonly subcards?: readonly number[]; readonly recast?: boolean },
+  resolve: (id: number) => { readonly objectName: string; readonly suit: string; readonly number: number; readonly id: number } | undefined,
 ): string | undefined {
   if (card.id >= 0) return undefined;
   const subs = (card.subcards ?? []).map((id) => resolve(id)).filter((each): each is NonNullable<typeof each> => each !== undefined);
@@ -168,8 +167,8 @@ export function virtualSourceLabel(
  * 与 `virtualSourceLabel` 同一份子牌解析；phase43 起不再贴到手牌行克隆节点上，保留为纯文案辅助。
  */
 export function virtualSourceBadge(
-  card: Pick<Card, 'id' | 'objectName' | 'viewAsSkill' | 'subcards' | 'recast'>,
-  resolve: (id: number) => Pick<Card, 'objectName' | 'suit' | 'number' | 'id'> | undefined,
+  card: { readonly id: number; readonly objectName: string; readonly viewAsSkill?: string; readonly subcards?: readonly number[]; readonly recast?: boolean },
+  resolve: (id: number) => { readonly objectName: string; readonly suit: string; readonly number: number; readonly id: number } | undefined,
 ): string | undefined {
   if (card.id >= 0) return undefined;
   const subs = (card.subcards ?? []).map((id) => resolve(id)).filter((each): each is NonNullable<typeof each> => each !== undefined);

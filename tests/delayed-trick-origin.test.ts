@@ -10,9 +10,9 @@ import {
   startSession,
 } from '../src/engine';
 import type { Agent, Card, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
-import { askText, narrowRequest } from '../src/web/request';
+import { formatLog, logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
+import { askText, narrowRequest } from './support/legacy-prompt-adapter';
 
 /**
  * 延时锦囊的「最初使用者」归属（r3）：判定阶段重放 cardEffect 时的 from 是当前判定区持有者，

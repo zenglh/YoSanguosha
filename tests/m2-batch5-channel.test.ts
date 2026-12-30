@@ -4,7 +4,7 @@ import {
   CardType, Notify, Phase, Suit, landGeneral, playPhases,
 } from '../src/engine';
 import type { Agent, Card, UseCardAnswer } from '../src/engine';
-import { HumanAgent } from '../src/web/human-agent';
+import { ScriptedAgent as HumanAgent } from './support/scripted-agent';
 import { at, give, scripted, silent, stack, table, used } from './m2-batch5-helpers';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

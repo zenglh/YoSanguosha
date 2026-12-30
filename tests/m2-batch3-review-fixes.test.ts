@@ -4,10 +4,9 @@ import {
   CardType, EquipSlot, Notify, Phase, Place, Role, Suit, landGeneral, playPhases,
 } from '../src/engine';
 import type { Card, CardRequest, Player } from '../src/engine';
-import { HumanAgent } from '../src/web/human-agent';
-import { logEntries } from '../src/web/log';
-import { askText } from '../src/web/request';
-import { multiChoiceSelectable } from '../src/web/selection';
+import { ScriptedAgent as HumanAgent } from './support/scripted-agent';
+import { logEntries } from '../src/shared/log';
+import { askText } from './support/legacy-prompt-adapter';
 import { at, give, ofType, scripted, silent, stack, table, used, wear } from './m2-batch5-helpers';
 
 // ── 1. 神速②：乐不思蜀已标记跳过出牌阶段时不得发动 ─────────────────────────
@@ -498,32 +497,5 @@ describe('批3复验修 · 再起/英魂 细节', () => {
     expect(waitOne.text).toContain('【神速】①');
     const waitTwo = askText({ kind: 'skill-invoke', player: me, skill: 'shensu', data: { option: 2 } }, t);
     expect(waitTwo.text).toContain('【神速】②');
-  });
-});
-
-// ── 5. 张辽多选上限 UI 状态（纯函数） ───────────────────────────────────────
-
-describe('批3复验修 · 多选角色上限状态', () => {
-  it('multiChoiceSelectable：候选且在 max 内可选；达到 max 后未选候选置灰不可点；已选保留可点以便取消；非候选恒不可选', () => {
-    const cands = [{ seat: 0 }, { seat: 1 }, { seat: 2 }, { seat: 4 }];
-    // 初始：全候选可选
-    for (const s of cands) expect(multiChoiceSelectable(cands, [], 2, s.seat), `init ${s.seat}`).toBe(true);
-    expect(multiChoiceSelectable(cands, [], 2, 3)).toBe(false);
-    // 选 1 个：其余仍可选
-    const one = [{ seat: 0 }];
-    for (const s of cands) expect(multiChoiceSelectable(cands, one, 2, s.seat), `one ${s.seat}`).toBe(true);
-    // 选满 2 个：已选 0/1 仍可点（取消），未选 2/4 禁用
-    const two = [{ seat: 0 }, { seat: 1 }];
-    expect(multiChoiceSelectable(cands, two, 2, 0)).toBe(true);
-    expect(multiChoiceSelectable(cands, two, 2, 1)).toBe(true);
-    expect(multiChoiceSelectable(cands, two, 2, 2)).toBe(false);
-    expect(multiChoiceSelectable(cands, two, 2, 4)).toBe(false);
-    // 取消一个后又恢复可选
-    const afterCancel = [{ seat: 0 }];
-    expect(multiChoiceSelectable(cands, afterCancel, 2, 2)).toBe(true);
-    expect(multiChoiceSelectable(cands, afterCancel, 2, 4)).toBe(true);
-    // 非候选即使数量未满也不可选
-    expect(multiChoiceSelectable(cands, [], 2, 3)).toBe(false);
-    expect(multiChoiceSelectable(cands, [], 2, 9)).toBe(false);
   });
 });

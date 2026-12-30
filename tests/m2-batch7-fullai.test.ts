@@ -4,7 +4,7 @@ import {
   Notify, Player, Room, assignRoles, buildStandardDeck, landGeneral, selectGenerals,
 } from '../src/engine';
 import type { Card } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
 
 /**
  * M2 批次 7 全 AI 强制上阵 + 自然随机对局冒烟：

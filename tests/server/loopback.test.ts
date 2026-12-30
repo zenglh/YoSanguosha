@@ -163,7 +163,7 @@ describe('startLoopbackServer：loopback 绑定、令牌与健康检查', () => 
     expect(health.headers['content-type']).toContain('application/json');
     expect(health.headers['cache-control']).toBe('no-store');
     expect(health.headers['access-control-allow-origin']).toBeUndefined();
-    expect(JSON.parse(health.body.toString('utf8'))).toMatchObject({ status: 'ok', protocol: 1 });
+    expect(JSON.parse(health.body.toString('utf8'))).toMatchObject({ status: 'ok', protocol: 2 });
     expect(health.body.toString('utf8')).not.toContain(a.token);
   });
 
@@ -325,7 +325,7 @@ describe('真实 loopback WebSocket：令牌/Origin/Host/帧限制/完整对局/
       expect(raw).not.toContain(server.token);
       expect(parseServerMessage(JSON.parse(raw)).ok).toBe(true);
     }
-    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 1, resumable: false });
+    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 2, resumable: false });
     ws.close();
     await transport.waitClosed();
     await waitUntil(() => server.host.connectionCount === 0);
@@ -452,10 +452,10 @@ describe('真实 loopback WebSocket：令牌/Origin/Host/帧限制/完整对局/
     expect(await badJson.transport.waitFor((f) => f.t === 'error')).toMatchObject({ code: 'INVALID_MESSAGE' });
     expect(await badJson.transport.waitClosed()).toEqual({ code: 1008, reason: 'invalid_message' });
 
-    const v2 = await openNodeWs(wsUrl(server), { headers: { Origin: server.origin } });
-    v2.ws.send(JSON.stringify({ v: 2, t: 'hello', client: { kind: 'test', version: '1' }, token: server.token }));
-    expect(await v2.transport.waitFor((f) => f.t === 'error')).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
-    expect(await v2.transport.waitClosed()).toEqual({ code: 1008, reason: 'unsupported_version' });
+    const v1 = await openNodeWs(wsUrl(server), { headers: { Origin: server.origin } });
+    v1.ws.send(JSON.stringify({ v: 1, t: 'hello', client: { kind: 'test', version: '1' }, token: server.token }));
+    expect(await v1.transport.waitFor((f) => f.t === 'error')).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
+    expect(await v1.transport.waitClosed()).toEqual({ code: 1008, reason: 'unsupported_version' });
 
     const unknown = await openNodeWs(wsUrl(server), { headers: { Origin: server.origin } });
     unknown.transport.send(helloFrame(server.token));

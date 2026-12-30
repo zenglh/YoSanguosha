@@ -14,8 +14,8 @@ import {
   grantLordSkill,
 } from '../src/engine';
 import type { Agent, Card, DiscardRequest, Presenter } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import type { LogEntry } from '../src/web/log';
+import { formatLog, logEntries } from '../src/shared/log';
+import type { LogEntry } from '../src/shared/log';
 
 /**
  * phase23 复验修订的真实引擎用例（不手搓通知负载）：

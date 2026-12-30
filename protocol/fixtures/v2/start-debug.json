@@ -1,0 +1,13 @@
+{
+  "v": 2,
+  "t": "start",
+  "setup": {
+    "mode": "identity5",
+    "timer": "unlimited",
+    "seed": 4294967295,
+    "debug": {
+      "players": 8,
+      "seat": 7
+    }
+  }
+}

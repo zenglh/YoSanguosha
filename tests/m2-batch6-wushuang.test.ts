@@ -4,8 +4,8 @@ import {
   CardType, EquipSlot, Notify, Suit, createGeneralSkill, landGeneral,
 } from '../src/engine';
 import type { Agent, Card, CardRequest, Player } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import { cardLabel } from '../src/web/names';
+import { logEntries } from '../src/shared/log';
+import { cardLabel } from '../src/shared/names';
 import { at, give, ofType, scripted, silent, stack, table, used, wear } from './m2-batch6-helpers';
 
 /** 吕布 · 无双（锁定技）：【杀】需连续两张【闪】；【决斗】对手每次需连续两张【杀】 */

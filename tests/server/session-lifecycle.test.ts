@@ -15,7 +15,7 @@ async function helloClient(connect: ReturnType<typeof createMemoryHost>['connect
   const parsed = parseServerMessage(hello);
   expect(parsed.ok).toBe(true);
   if (parsed.ok && parsed.value.t === 'hello') {
-    expect(parsed.value.protocol).toBe(1);
+    expect(parsed.value.protocol).toBe(2);
     expect(parsed.value.resumable).toBe(false);
     expect(parsed.value.serverVersion.length).toBeGreaterThan(0);
     expect(parsed.value.connectionId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
@@ -99,7 +99,7 @@ describe('SessionHost 握手、鉴权与入站守卫', () => {
 
     const badJson = connect();
     badJson.sendRaw('{not json');
-    // 首帧不是合法 v1 hello → 未认证
+    // 首帧不是合法 v2 hello → 未认证
     expect(await badJson.waitForType('error')).toMatchObject({ code: 'UNAUTHENTICATED' });
     expect(badJson.closed).toEqual({ code: 1008, reason: 'unauthenticated' });
 
@@ -118,10 +118,10 @@ describe('SessionHost 握手、鉴权与入站守卫', () => {
     expect(await huge.waitForType('error')).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
     expect(huge.closed).toEqual({ code: 1009, reason: 'payload-too-large' });
 
-    const v2 = connect();
-    v2.sendMessage({ v: 2, t: 'hello', client: { kind: 'test', version: '1' }, token: TEST_TOKEN });
-    expect(await v2.waitForType('error')).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
-    expect(v2.closed).toEqual({ code: 1008, reason: 'unsupported_version' });
+    const v1 = connect();
+    v1.sendMessage({ v: 1, t: 'hello', client: { kind: 'test', version: '1' }, token: TEST_TOKEN });
+    expect(await v1.waitForType('error')).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
+    expect(v1.closed).toEqual({ code: 1008, reason: 'unsupported_version' });
 
     await flush();
     expect(host.connectionCount).toBe(1); // 只有 good 存活

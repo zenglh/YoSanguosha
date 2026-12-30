@@ -69,8 +69,57 @@ describe('ESLint 模块方向边界（phase45 落地时点）', () => {
     }
   }, 30000);
 
-  it('phase45 的 src/web 仍允许旧本地 engine/ai 路径（未提前禁，不破坏旧 Web）', async () => {
-    expect(await ruleIds('src/web/probe-ok.ts', "import { Room } from '../engine';\nimport { AiAgent } from '../ai/ai-agent';\nexport const x = [Room, AiAgent];\n")).toEqual([]);
-    expect(await ruleIds('src/web/probe-ok.ts', "import { logEntries } from '../shared/log';\nexport const x = logEntries;\n")).toEqual([]);
+  it('phase46 src/web 纯远程：禁 engine/ai/server/node 内置/ws/非白名单 shared；允许 protocol 类型、shared/names 纯标签、data JSON 与浏览器 DOM（transport/ui/app）', async () => {
+    for (const bad of [
+      "import { Room } from '../engine';\nexport const x = Room;\n",
+      "import { AiAgent } from '../ai/ai-agent';\nexport const x = AiAgent;\n",
+      "import { x } from '../server/main';\nexport const y = x;\n",
+      "import { readFileSync } from 'node:fs';\nexport const x = readFileSync;\n",
+      "import { readFileSync } from 'fs';\nexport const x = readFileSync;\n",
+      "import { WebSocketServer } from 'ws';\nexport const x = WebSocketServer;\n",
+      "import { logEntries } from '../shared/log';\nexport const x = logEntries;\n",
+      "import { fallbackFor } from '../shared/timeout-policy';\nexport const x = fallbackFor;\n",
+      "import { successorSeed } from '../shared/game-setup';\nexport const x = successorSeed;\n",
+      "import { describeJudge } from '../shared/judge';\nexport const x = describeJudge;\n",
+    ]) {
+      expect(await ruleIds('src/web/ui/probe-bad.ts', bad), bad).toContain('no-restricted-imports');
+    }
+    expect(await ruleIds('src/web/ui/probe-ok.ts', "import type { CardView } from '../protocol';\nimport { cardLabel } from '../shared/names';\nimport generals from '../data/generals.json';\nexport const x: CardView | null = null; export const y = [cardLabel('slash'), generals.length, document.title];\n")).toEqual([]);
+    expect(await ruleIds('src/web/transport/probe-bad.ts', "import { Room } from '../engine';\nexport const x = Room;\n")).toContain('no-restricted-imports');
+    expect(await ruleIds('src/web/app-bad.ts', "import { x } from '../shared/game-setup';\nexport const y = x;\n")).toContain('no-restricted-imports');
+    expect(await ruleIds('src/web/ui/probe-ok.ts', "export const x = [fetch, WebSocket, window, performance, setInterval, setTimeout, localStorage];\n")).toEqual([]);
+  }, 30000);
+
+  it('phase46 src/web/client/** 纯层：禁 DOM/window/document/网络/timer/storage/crypto/performance/Math.random 与 transport/ui/app 反向依赖；允许 protocol/shared names/静态 JSON', async () => {
+    const banned = [
+      ['window.innerWidth', 'no-restricted-globals'],
+      ['document.title', 'no-restricted-globals'],
+      ['navigator.userAgent', 'no-restricted-globals'],
+      ['fetch("/x")', 'no-restricted-globals'],
+      ['new WebSocket("ws://x")', 'no-restricted-globals'],
+      ['localStorage.getItem("a")', 'no-restricted-globals'],
+      ['sessionStorage.getItem("a")', 'no-restricted-globals'],
+      ['performance.now()', 'no-restricted-globals'],
+      ['setTimeout(() => undefined, 1)', 'no-restricted-globals'],
+      ['setInterval(() => undefined, 1)', 'no-restricted-globals'],
+      ['crypto.randomUUID()', 'no-restricted-globals'],
+      ['globalThis.x = 1', 'no-restricted-globals'],
+      ['Math.random()', 'no-restricted-syntax'],
+    ] as const;
+    for (const [expr, rule] of banned) {
+      expect(await ruleIds('src/web/client/probe-bad.ts', `export const x = ${expr};\n`), expr).toContain(rule);
+    }
+    for (const bad of [
+      "import { x } from '../transport/ws';\nexport const y = x;\n",
+      "import { x } from '../ui/table';\nexport const y = x;\n",
+      "import { x } from '../app';\nexport const y = x;\n",
+      "import { Room } from '../../engine';\nexport const x = Room;\n",
+      "import { readFileSync } from 'node:fs';\nexport const x = readFileSync;\n",
+      "import { logEntries } from '../../shared/log';\nexport const x = logEntries;\n",
+      "import { WebSocketServer } from 'ws';\nexport const x = WebSocketServer;\n",
+    ]) {
+      expect(await ruleIds('src/web/client/probe-bad.ts', bad), bad).toContain('no-restricted-imports');
+    }
+    expect(await ruleIds('src/web/client/probe-ok.ts', "import type { CardView } from '../../protocol';\nimport { cardLabel } from '../../shared/names';\nimport generals from '../../data/generals.json';\nexport const x: CardView | null = null; export const y = [cardLabel('slash'), generals.length, new URLSearchParams('a=1').get('a')];\n")).toEqual([]);
   }, 30000);
 });

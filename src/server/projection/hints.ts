@@ -1,14 +1,9 @@
-import type {
-  Card,
-  ChoiceRequest,
-  HintValue,
-  PromptHint,
-  SelectCardsRequest,
-} from '../../protocol';
+import type { Card, ChoiceRequest, SelectCardsRequest } from '../../engine';
+import type { HintValue, PromptHint } from '../../protocol';
 import { projectCard } from './viewer';
 
 /**
- * `PromptHint` 显式投影（protocol-v1 §2/§5）：按 (prompt kind, skill/reason) 的固定白名单逐字段复制；
+ * `PromptHint` 显式投影（protocol-v2 §4 沿用 v1 白名单原则）：按 (prompt kind, skill/reason) 的固定白名单逐字段复制；
  * Player 引用换 `{kind:'seat',seat}`、Card 引用换 `{kind:'card',card:CardView}`（只拷 CardView 白名单）。
  * 未知技能 / 未知字段 / 函数 / Map / Set / 循环 / 引擎实例一律不进输出；缺省 `{}`。
  */
@@ -26,6 +21,8 @@ const SELECT_CARDS_HINTS: Readonly<Record<string, FieldSpec>> = {
   liuli: { from: 'seat', card: 'card', target: 'seat' },
   beige: { target: 'seat', source: 'seat' },
   qiaobian: { phase: 'string' },
+  // 黄天（张角主公技，phase46 补齐）：受益者座位只用于横幅写明交给谁
+  huangtian: { beneficiary: 'seat' },
 };
 
 const CHOICE_HINTS: Readonly<Record<string, FieldSpec>> = {
@@ -71,6 +68,10 @@ const INVOKE_SKILL_HINTS: Readonly<Record<string, FieldSpec>> = {
   bazhen: { beneficiary: 'seat' },
   EightDiagram: { beneficiary: 'seat' },
   songwei: { beneficiary: 'seat', card: 'card' },
+  // phase46 补齐旧 UI 人类提示实际依赖的公开上下文（仍逐字段白名单）
+  huangtian: { beneficiary: 'seat' },
+  jijiu: { beneficiary: 'seat' },
+  luoshen: { phase: 'string' },
 };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

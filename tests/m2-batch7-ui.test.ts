@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CardType, Notify, Phase, Place, Player, Suit } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import { cardLabel, skillLabel } from '../src/web/names';
-import { askText } from '../src/web/request';
+import { logEntries } from '../src/shared/log';
+import { cardLabel, skillLabel } from '../src/shared/names';
+import { askText } from './support/legacy-prompt-adapter';
 import { give, table } from './m2-batch6-helpers';
 
 /**

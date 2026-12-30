@@ -4,7 +4,7 @@ import {
   CardType, EquipSlot, Notify, Phase, Role, Suit, landGeneral, playPhases,
 } from '../src/engine';
 import type { Card, CardRequest, Player } from '../src/engine';
-import { logEntries } from '../src/web/log';
+import { logEntries } from '../src/shared/log';
 import { activeNames, at, give, ofType, scripted, silent, skillOnce, stack, table, used, wear } from './m2-batch5-helpers';
 
 // ── 直谏 ──────────────────────────────────────────────────────────────────

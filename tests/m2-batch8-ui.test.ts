@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { CardType, Notify, Suit } from '../src/engine';
 import type { Card, GuanxingRequest } from '../src/engine';
-import { HumanAgent } from '../src/web/human-agent';
-import { logEntries } from '../src/web/log';
-import { cardLabel, cardName, choiceLabel, skillLabel, virtualSourceBadge, virtualSourceLabel } from '../src/web/names';
-import { askText, narrowRequest } from '../src/web/request';
-import type { UiRequest } from '../src/web/request';
+import { ScriptedAgent as HumanAgent } from './support/scripted-agent';
+import { logEntries } from '../src/shared/log';
+import { cardLabel, cardName, choiceLabel, skillLabel, virtualSourceBadge, virtualSourceLabel } from '../src/shared/names';
+import { askText, narrowRequest } from './support/legacy-prompt-adapter';
+import type { UiRequest } from './support/legacy-prompt-adapter';
 import { stack, table } from './m2-batch6-helpers';
 
 /** 批次 8 的中文名、横幅、日志与 HumanAgent 观星排序应答（纯函数 / 无 DOM 依赖） */

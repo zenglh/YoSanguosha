@@ -70,7 +70,7 @@ export class SocketTransport implements BotTransport {
   }
 
   send(message: Record<string, unknown>): void {
-    this.socketSend(JSON.stringify({ v: 1, ...message }));
+    this.socketSend(JSON.stringify({ v: 2, ...message }));
   }
 
   ack(seq: number): void {

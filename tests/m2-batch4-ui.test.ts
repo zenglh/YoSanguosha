@@ -5,10 +5,10 @@ import {
 import type {
   Agent, Card, CardChoiceRequest, CardRequest, ChoiceRequest, DiscardRequest, Presenter, UseCardAnswer, UseCardRequest,
 } from '../src/engine';
-import { formatLog, logEntries } from '../src/web/log';
-import { cardLabel, virtualSourceLabel } from '../src/web/names';
-import { askText, narrowRequest } from '../src/web/request';
-import { HumanAgent } from '../src/web/human-agent';
+import { formatLog, logEntries } from '../src/shared/log';
+import { cardLabel, virtualSourceLabel } from '../src/shared/names';
+import { askText, narrowRequest } from './support/legacy-prompt-adapter';
+import { ScriptedAgent as HumanAgent } from './support/scripted-agent';
 
 /** phase30 批次4 复验一般项：日志归因/双雄文案/无懈虚拟乐/人类 ViewAs 交互/转化候选来源标签/空候选不询问 */
 

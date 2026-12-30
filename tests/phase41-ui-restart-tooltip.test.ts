@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import rawGenerals from '../src/data/generals.json';
 import rawSkills from '../src/data/skills.json';
 import { Rng } from '../src/engine/rng';
-import { HumanAgent } from '../src/web/human-agent';
-import { generalCandidateTooltip } from '../src/web/info';
-import { explicitSeed, nextGameSeed, resolveSeed, successorSeed, withSeed } from '../src/web/seed';
-import { PointerLatch } from '../src/web/pointer-latch';
-import { SessionGate } from '../src/web/session-gate';
-import { TOOLTIP_GAP, TOOLTIP_MARGIN, placeAnchored, placeNearPointer } from '../src/web/tooltip';
+import { generalCandidateTooltip } from '../src/web/client/info';
+import { explicitSeed, explicitSuccessor as successorSeed, withSeed } from '../src/web/client/setup';
+import { PointerLatch } from '../src/web/client/pointer-latch';
+import { TOOLTIP_GAP, TOOLTIP_MARGIN, placeAnchored, placeNearPointer } from '../src/web/ui/tooltip';
 
 /**
  * phase41：终局「重新开始」种子语义 + 选将候选悬停武将信息（纯逻辑测试）。
@@ -31,22 +29,21 @@ interface SkillRow {
 const GENERALS = rawGenerals as readonly GeneralRow[];
 const SKILLS = new Map((rawSkills as readonly SkillRow[]).map((row) => [row.objectName, row]));
 
-describe('重新开始的种子语义（phase41）', () => {
-  it('显式 ?seed=N：首局原样采用（与既有完全一致），空串/非数值不算显式', () => {
+describe('重新开始的种子语义（phase41 → phase46 远程客户端）', () => {
+  it('显式 ?seed=N：安全整数原样作为 StartSetup.seed；空串/非数值/非安全整数不算显式', () => {
     for (const raw of ['?seed=42', '?players=2&seed=42', '?seed=0', '?seed=-7', '?seed=4294967295']) {
-      expect(explicitSeed(raw)).toBe(resolveSeed(raw));
+      expect(explicitSeed(raw)).toBe(Number(new URLSearchParams(raw).get('seed')));
     }
     for (const raw of ['', '?players=2', '?seed=', '?seed=%20', '?seed=abc', '?seed=NaN', '?seed=Infinity']) {
       expect(explicitSeed(raw)).toBeUndefined();
     }
   });
 
-  it('显式模式：后继种子是上一局种子的无符号 32 位值 +1，溢出回到 0', () => {
+  it('显式模式：后继种子是上一局种子的无符号 32 位值 +1，溢出回到 0（客户端仅纯 helper explicitSuccessor，与服务端 shared 同值）', () => {
     expect(successorSeed(42)).toBe(43);
     expect(successorSeed(0)).toBe(1);
     expect(successorSeed(4294967294)).toBe(4294967295);
     expect(successorSeed(4294967295)).toBe(0);
-    // 负数/小数先按 Rng 同一口径 >>> 0 归一，再加一
     expect(successorSeed(-1)).toBe(0);
     expect(successorSeed(3.9)).toBe(4);
   });
@@ -54,34 +51,19 @@ describe('重新开始的种子语义（phase41）', () => {
   it('显式模式连续重开：同一起始 N 得到确定且递增的后继串，重开不会永远同一局', () => {
     const chain = (initial: number, games: number): number[] => {
       const seeds = [initial];
-      for (let i = 1; i < games; i += 1) seeds.push(nextGameSeed(seeds[i - 1]!, true));
+      for (let i = 1; i < games; i += 1) seeds.push(successorSeed(seeds[i - 1]!));
       return seeds;
     };
     expect(chain(42, 4)).toEqual([42, 43, 44, 45]);
     expect(chain(42, 4)).toEqual(chain(42, 4));
     expect(new Set(chain(7, 20)).size).toBe(20);
-    // 后继边界：0xffffffff → 0 → 1；不抛错、不回到上一局
     expect(chain(4294967295, 3)).toEqual([4294967295, 0, 1]);
-    // 显式模式不碰随机源（注入的 random 一次都不该被调用）
-    let calls = 0;
-    nextGameSeed(42, true, () => {
-      calls += 1;
-      return 999;
-    });
-    expect(calls).toBe(0);
   });
 
-  it('默认页面重开：每次都向随机源重新取新种子，不沿用上一局；正一化规则仍把 0 映射为 1', () => {
-    const sequence = [0x11111111, 0x22222222, 0x33333333];
-    let index = 0;
-    const random = (): number => sequence[index++] ?? 0;
-    const first = resolveSeed('', random);
-    const second = nextGameSeed(first, false, random);
-    const third = nextGameSeed(second, false, random);
-    expect([first, second, third]).toEqual(sequence);
-    expect(new Set([first, second, third]).size).toBe(3);
-    expect(nextGameSeed(5, false, () => 0)).toBe(1);
-    expect(nextGameSeed(5, false, () => 0xffffffff)).toBe(0xffffffff);
+  it('默认页面重开不使用客户端随机源：种子只来自服务端 started.setup.seed（WebCrypto/time fallback/nextGameSeed 已删除，由 server crypto 与 store started 测试覆盖）', () => {
+    // 该文件不再 import 任何 WebCrypto/种子生成器；显式 successor 仍不触碰随机（纯函数）
+    const first = successorSeed(42);
+    expect([42, first, successorSeed(first)]).toEqual([42, 43, 44]);
   });
 
   it('不同种子给出不同 rng 序列；同一种子仍完全确定（重开的新局真换了随机流）', () => {
@@ -90,63 +72,9 @@ describe('重新开始的种子语义（phase41）', () => {
       return Array.from({ length: 6 }, () => rng.int(1_000_000));
     };
     expect(draws(42)).toEqual(draws(42));
-    const next = nextGameSeed(42, true);
+    const next = successorSeed(42);
     expect(next).not.toBe(42);
     expect(draws(next)).not.toEqual(draws(42));
-  });
-
-  it('SessionGate：每开一局代号递增；旧局代号在重开后一律过期，连续多次重开仍唯一', async () => {
-    const gate = new SessionGate();
-    expect(gate.current).toBe(0);
-    const tokens: number[] = [];
-    for (let i = 0; i < 25; i += 1) tokens.push(gate.startNext());
-    expect(new Set(tokens).size).toBe(25);
-    expect(tokens).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
-    expect(gate.isCurrent(tokens[24]!)).toBe(true);
-    for (const stale of tokens.slice(0, -1)) expect(gate.isCurrent(stale)).toBe(false);
-    expect(gate.isCurrent(0)).toBe(false);
-    expect(gate.isCurrent(999)).toBe(false);
-  });
-
-  it('HumanAgent.dispose：旧局超时托管计时器被取消，onSettled/界面回调不再触发，旧询问不再被应答', async () => {
-    const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-    const req = { skill: 'test', choices: ['a', 'b'] } as never;
-    const player = {} as never;
-
-    // 对照：不 dispose 时 15ms 超时托管会走 onSettled 并 resolve 默认首选
-    let controlSettled = 0;
-    const control = new HumanAgent(15);
-    control.onRequest = () => {};
-    control.onSettled = () => {
-      controlSettled += 1;
-    };
-    await expect(control.askForChoice(player, req)).resolves.toBe('a');
-    expect(controlSettled).toBe(1);
-
-    let requests = 0;
-    let settled = 0;
-    const agent = new HumanAgent(15);
-    agent.onRequest = () => {
-      requests += 1;
-    };
-    agent.onSettled = () => {
-      settled += 1;
-    };
-    const pending = agent.askForChoice(player, req);
-    expect(requests).toBe(1);
-    expect(agent.current).not.toBeNull();
-    agent.dispose();
-    expect(agent.current).toBeNull();
-    expect(agent.onRequest).toBeNull();
-    expect(agent.onSettled).toBeNull();
-    await wait(45);
-    expect(settled).toBe(0);
-    expect(() => agent.submit('a')).toThrow('当前没有等待中的询问');
-    const state = await Promise.race([
-      pending.then(() => 'resolved'),
-      wait(10).then(() => 'pending-forever'),
-    ]);
-    expect(state).toBe('pending-forever');
   });
 });
 

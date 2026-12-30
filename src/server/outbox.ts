@@ -63,10 +63,10 @@ export class OutboxPresenter implements Presenter {
       this.started = true;
       this.turnSeat = null;
       const state = this.project(world);
-      const event = normalizeGameEvent(type, payload, state);
+      const event = normalizeGameEvent(type, payload, state, (id) => world.room.getCard(id));
       const entries = this.log(type, payload, world);
-      if (event) this.channel.pushDisplay({ v: 1, t: 'event', event });
-      if (entries.length > 0) this.channel.pushDisplay({ v: 1, t: 'log', entries });
+      if (event) this.channel.pushDisplay({ v: 2, t: 'event', event });
+      if (entries.length > 0) this.channel.pushDisplay({ v: 2, t: 'log', entries });
       return;
     }
 
@@ -74,8 +74,8 @@ export class OutboxPresenter implements Presenter {
       this.ended = true;
       const outcome = buildOutcome(payload, world.room);
       const entries = this.log(type, payload, world);
-      this.channel.pushDisplay({ v: 1, t: 'gameOver', outcome });
-      if (entries.length > 0) this.channel.pushDisplay({ v: 1, t: 'log', entries });
+      this.channel.pushDisplay({ v: 2, t: 'gameOver', outcome });
+      if (entries.length > 0) this.channel.pushDisplay({ v: 2, t: 'log', entries });
       return;
     }
 
@@ -85,11 +85,11 @@ export class OutboxPresenter implements Presenter {
       this.turnSeat = null;
     }
     const state = this.project(world);
-    const event = normalizeGameEvent(type, payload, state);
+    const event = normalizeGameEvent(type, payload, state, (id) => world.room.getCard(id));
     if (!event) return;
     const entries = this.log(type, payload, world);
-    this.channel.pushDisplay({ v: 1, t: 'event', event });
-    if (entries.length > 0) this.channel.pushDisplay({ v: 1, t: 'log', entries });
+    this.channel.pushDisplay({ v: 2, t: 'event', event });
+    if (entries.length > 0) this.channel.pushDisplay({ v: 2, t: 'log', entries });
   }
 
   private project(world: OutboxWorld): ViewerState {

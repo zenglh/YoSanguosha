@@ -12,12 +12,9 @@ import type {
 } from '../../src/engine';
 import { fallbackCardValue, fallbackFor, forcedFallback } from '../../src/shared/timeout-policy';
 import { successorSeed, seatsForMode, timeoutMsFor, modeForSeats, DEFAULT_SETUP } from '../../src/shared/game-setup';
-import * as webSetup from '../../src/web/setup';
-import * as webSeed from '../../src/web/seed';
-import * as webLog from '../../src/web/log';
-import * as sharedLog from '../../src/shared/log';
-import * as webNames from '../../src/web/names';
-import * as sharedNames from '../../src/shared/names';
+import { explicitSuccessor } from '../../src/web/client/setup';
+
+const webModules = import.meta.glob('../../src/web/*.{ts,css}');
 
 const card = (id: number, objectName: string, type: Card['type'], number = 1, suit: Card['suit'] = 'spade'): Card => ({
   id,
@@ -105,7 +102,7 @@ describe('shared/timeout-policy：11 类询问的唯一权威 fallback', () => {
   });
 });
 
-describe('shared/game-setup 单一来源与旧 Web 再导出', () => {
+describe('shared/game-setup 单一来源与无旧 Web shim（phase46 C2）', () => {
   it('模式/人数/时限映射一致', () => {
     expect(seatsForMode('1v1')).toBe(2);
     expect(seatsForMode('identity5')).toBe(5);
@@ -116,26 +113,29 @@ describe('shared/game-setup 单一来源与旧 Web 再导出', () => {
     expect(timeoutMsFor(120)).toBe(120000);
     expect(timeoutMsFor('unlimited')).toBe(0);
     expect(DEFAULT_SETUP).toEqual({ mode: '1v1', timer: 30 });
-    expect(webSetup.seatsForMode).toBe(seatsForMode);
-    expect(webSetup.timeoutMsFor).toBe(timeoutMsFor);
-    expect(webSetup.DEFAULT_SETUP).toBe(DEFAULT_SETUP);
   });
 
-  it('显式种子后继与旧 web/seed 逐值一致（含 0xffffffff → 0 与负值/0）', () => {
-    expect(webSeed.successorSeed).toBe(successorSeed);
+  it('显式种子后继：客户端纯 helper explicitSuccessor 与 shared successorSeed 逐值一致（含回绕/负值/0）', () => {
     for (const value of [0, 1, 2, 41, -1, -5, 0x7fffffff, 0xfffffffe, 0xffffffff, 4294967295]) {
       expect(successorSeed(value)).toBe(((value >>> 0) + 1) >>> 0);
-      expect(webSeed.successorSeed(value)).toBe(successorSeed(value));
+      expect(explicitSuccessor(value)).toBe(successorSeed(value));
     }
     expect(successorSeed(0xffffffff)).toBe(0);
     expect(successorSeed(0xfffffffe)).toBe(0xffffffff);
     expect(successorSeed(-1)).toBe(0);
   });
 
-  it('旧 web/log 与 web/names 是 shared 的纯再导出（同一函数实例，不复制实现）', () => {
-    expect(webLog.logEntries).toBe(sharedLog.logEntries);
-    expect(webLog.formatLog).toBe(sharedLog.formatLog);
-    expect(webNames.cardLabel).toBe(sharedNames.cardLabel);
-    expect(webNames.cardName).toBe(sharedNames.cardName);
+  it('旧内嵌 Web shim 全部删除：src/web 仅剩新纯客户端层与 style.css，无 log/names/seed/setup/human-agent 等旧文件', () => {
+    const keys = Object.keys(webModules).map((key) => key.split('/').pop() ?? key);
+    expect(keys).toContain('app.ts');
+    expect(keys).toContain('remote-main.ts');
+    expect(keys).toContain('style.css');
+    for (const old of [
+      'main.ts', 'human-agent.ts', 'log.ts', 'names.ts', 'request.ts', 'answer.ts', 'selection.ts',
+      'card-plans.ts', 'grace.ts', 'r4-interactions.ts', 'seed.ts', 'session-gate.ts', 'table.ts',
+      'info.ts', 'pace.ts', 'setup.ts', 'tooltip.ts', 'stage.ts', 'debug.ts', 'pointer-latch.ts',
+    ]) {
+      expect(keys, `old embedded file ${old} must be deleted`).not.toContain(old);
+    }
   });
 });

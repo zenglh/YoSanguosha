@@ -5,8 +5,8 @@ import {
   moveCardsAtomic, obtainCard, playPhases,
 } from '../src/engine';
 import type { Card, Player } from '../src/engine';
-import { logEntries } from '../src/web/log';
-import { cardLabel } from '../src/web/names';
+import { logEntries } from '../src/shared/log';
+import { cardLabel } from '../src/shared/names';
 import { at, give, ofType, scripted, silent, skillOnce, stack, table, used, wear } from './m2-batch6-helpers';
 
 /** 好施 / 缔盟（鲁肃）与固政（张昭＆张纮）——旧经典 Chibi 2011 */

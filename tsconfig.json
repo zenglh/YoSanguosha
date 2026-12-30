@@ -23,7 +23,8 @@
   "include": [
     "src",
     "tests",
-    "vite.config.ts"
+    "vite.config.ts",
+    "scripts/**/*.ts"
   ],
   "exclude": [
     "src/server/**",

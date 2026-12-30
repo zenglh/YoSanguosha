@@ -1,0 +1,11 @@
+{
+  "v": 2,
+  "t": "queryTargets",
+  "queryId": "q1",
+  "requestId": "p2",
+  "optionId": "c0",
+  "selectedSeats": [
+    1,
+    3
+  ]
+}
