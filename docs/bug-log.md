@@ -304,3 +304,13 @@ B-编号并写清局面（几人局、谁装了什么马）。
 **改法（phase43，纯 Web）**：新增 `src/web/card-plans.ts` 从引擎既有 `candidates` 派生 `{candidate,skill,sourceIds,recast}` 计划与 `viewAsStatus/toggleViewAsPick/setViewAsIntent/viewAsIntentOptions/viewAsBannerText/instantSubmit`；删除虚拟/装备克隆、`HandView.extra/src-badge/selectedVirtualSubcardIds`，`handHeaderText` 只写真实手牌数；单一 `viewAs` 状态取代 `weaponMode`，技能钮进入按下态原位模式、丈八保留点底栏武器进入同一状态；手牌/装备槽三态冷蓝可选/金框✓已选/压暗不可选 + role/tabindex/Enter-Space/焦点保持；真实成本改投底栏 `equipStates` 原槽；单牌即选（select-cards 1/1 与 discard viewAs count1，拼点/火攻展示例外）；连环同源使用/重铸显式意图分支。引擎/AI/数据/随机流零改。
 
 **证据**：`tests/web-card-plans.test.ts` 纯状态边界；`tmp/phase43-cardsel/evidence/final/summary.json` 真实产品页 11 场景（奇袭、强袭装备/手牌武器、丈八、制衡、连环使用/重铸、乱击、拼点、龙胆响应、突袭、五谷回归）；`tmp/phase43-cardsel/report.md`；决策档 `docs/decisions/20261229-Web端技能武器原位选牌统一.md`。**状态**：已实现并过本 worker 自测（2026-12-29），待独立对抗式审查与 owner 人工验收；未自签过审/验收/归档。
+
+## B-32 phase47：phase46 后普通 URL 不能直开；旧 `#launch` 票点「开始游戏」像无响应
+
+**现象**：owner 反馈 dev/产品都必须用带 `#launch=<ticket>` 的链接；用先前链接打开设置页点开始无反应。票一次性、默认 5 分钟，dev 后端重建重启还会换票换 cookie secret。
+
+**根因**：`BootstrapGate.handle` 对无票请求只认有效按端口 cookie，否则 401；`main.ts` 与 `scripts/dev.mjs` 默认只给 ticket URL。旧页面先交过期/已消费票 401，再 `{}` + 旧 cookie 仍 401；失败只把设置表单重建为与普通说明同样弱样式的单行 `.setup-note`，点击到失败之间又无状态变化。
+
+**改法（phase47，待独立审查）**：只绑 `127.0.0.1` 的传输 + Host 白名单 + 精确允许的 `http://127.0.0.1:<port>` Origin 下，无票无有效 cookie 自授权发内存 token + 独立 HttpOnly/SameSite=Strict 按端口 cookie；显式无效票仍 401 不降级；CLI/dev 默认只给 plain URL；前端失败改为高对比 danger `#setupError`（`role=alert`）并恢复可重试按钮、点开始时显示「正在连接…」。证据 `tmp/phase47-loopback-access/report.md`；真实浏览器产品/dev plain 根均打到终局，旧票 hash 自动回退成功。
+
+**状态（2026-12-30，追加）**：phase47 已实现、经独立定向审查签收（`tmp/review-phase47/report.md` 结论可签收、无阻断/重要/一般缺陷、无必改项）并由官方 CLI 归档至 `openspec/changes/archive/2026-12-30-phase47-ticketless-loopback-bootstrap/`。归档 tasks 22/23，仅 6.3 owner 人工验收/试玩（含默认自动打开系统浏览器实际观感）未单独记录、保留未勾；不宣称 owner 已验收。非阻断残余保留：本机恶意进程/浏览器扩展不在威胁模型、Vite 默认 watch `tmp/` 开发噪声、dev 模式 phase 图片 `net::ERR_ABORTED`、后端重建重启日志未在 owner 运行的 dev 上真实触发。收尾 `tmp/docs-cleanup-phase47/report.md`。

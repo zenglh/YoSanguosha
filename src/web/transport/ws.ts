@@ -4,10 +4,10 @@ import type { ClientMessage, ServerMessage } from '../../protocol';
 /**
  * phase46 B §4.1：浏览器 WebSocket 传输（唯一碰浏览器凭据/网络的 Web 模块）。
  *
- * 流程：读 location.hash 的 `#launch=<ticket>` → 立刻 history.replaceState 去掉该 fragment →
- * 同源 `POST /api/bootstrap`（仅 ticket 或空 body 靠 HttpOnly cookie）→ 响应 `{v:2,token}` →
- * token 只存本实例闭包/内存，发在 WebSocket 首帧 `hello`（kind:'web', version）→ 之后每个入站
- * 文本帧先 `parseServerMessage`。无自动重连 / resume / localStorage / sessionStorage；token 不进 URL。
+ * 流程：普通 URL 直接同源 `POST /api/bootstrap {}`；若带旧 `#launch=<ticket>` 先去掉 fragment 再
+ * 交票，401 时只回退一次 `{}`（phase47 起后端对本机同源 loopback 免票或凭 HttpOnly cookie 刷新，旧票自动恢复）→
+ * 响应 `{v:2,token}` → token 只存本实例闭包/内存，发在 WebSocket 首帧 `hello`（kind:'web', version）→
+ * 之后每个入站文本帧先 `parseServerMessage`。无自动重连 / resume / localStorage / sessionStorage；token 不进 URL。
  * fetch/location/history/WebSocket 全可注入，Node 单测不碰真实浏览器。
  */
 
@@ -117,7 +117,7 @@ function defaultCreateWebSocket(): WebSocketFactory {
 
 /**
  * 读 `location.hash` 里的 `launch` 参数并**立即**用 history.replaceState 从地址栏去掉该参数
- * （若 hash 只剩空则连 `#` 一并去掉）。返回 ticket（空/无则 undefined，靠 cookie 刷新）。
+ * （若 hash 只剩空则连 `#` 一并去掉）。返回 ticket（空/无可选旧票时 undefined，按普通无票请求）。
  * 不写任何存储/日志；ticket 只进函数返回值与随后 bootstrap 的请求体。
  */
 export function takeLaunchTicket(
@@ -148,7 +148,8 @@ export interface BootstrapDeps {
 
 /**
  * 同源 bootstrap：先去掉 `#launch`，再 POST /api/bootstrap；只回内存 token。
- * 失败抛 TransportError（文案给 UI 显示）：凭据失效 / 服务不可达 / HTTP 错误 / 响应异常。不自动重试。
+ * 普通无票发 `{}`（后端本机同源免票/ cookie 刷新）；旧票被拒只做一次有界回退。
+ * 失败抛 TransportError（文案给 UI 显示）：授权被拒 / 服务不可达 / HTTP 错误 / 响应异常。不自动重试。
  */
 export async function bootstrapCredential(deps: BootstrapDeps = {}): Promise<string> {
   const location = deps.location ?? defaultLocation();
@@ -166,14 +167,16 @@ export async function bootstrapCredential(deps: BootstrapDeps = {}): Promise<str
   let response: FetchResponseLike;
   try {
     response = await post(ticket !== undefined ? { ticket } : {});
-    // 旧启动链接（ticket 已被消费/过期）刷新时：不在循环里重试 ticket；改以无票 + HttpOnly cookie 再取一次（会话刷新语义）。
-    // 仅 401 做这一条有界回退；403（跨源/错 Host）直接拒绝。无 cookie 时第二次仍 401 → ticket-rejected。
+    // 旧启动链接（ticket 已被消费/过期/后端重启换票）时：不在循环里重试 ticket；改以无票请求再取一次。
+    // phase47 起同源 loopback 第二次由后端免票新签或凭 HttpOnly cookie 刷新成功；非本机页第二次仍 401/403。
+    // 仅 401 做这一条有界回退；403（跨源/错 Host）直接拒绝，绝不无限重试。
     if (ticket !== undefined && response.status === 401) response = await post({});
   } catch {
     throw new TransportError('unreachable', '无法连接本机服务，请确认服务已启动后重试');
   }
   if (response.status === 401 || response.status === 403) {
-    throw new TransportError('ticket-rejected', '启动凭据已失效，请重新打开启动链接', response.status);
+    // kind 沿用 ticket-rejected 兼容既有 UI/测试名；文案不再要求“启动链接”
+    throw new TransportError('ticket-rejected', '无法完成本机连接授权，请从本机启动的页面访问并重试', response.status);
   }
   if (!response.ok) {
     throw new TransportError('http-error', `服务返回错误（HTTP ${response.status}）`, response.status);

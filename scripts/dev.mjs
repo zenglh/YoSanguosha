@@ -8,9 +8,10 @@ import * as esbuild from 'esbuild';
  * - esbuild watch 后端 `src/server/main.ts` → `tmp/dev-server/server.mjs`（external ws，node24 ESM）；
  *   重建成功先停旧后端子进程（同端口重启），失败保留旧进程并 stderr 报错；
  * - 后端首启 `--port 0 --origin http://127.0.0.1:<devPort> --no-open --handshake`（动态端口），
- *   dev 脚本读 stdout ready JSON（含 token，仅内存，不打印），仅把 Vite 页 URL+launch ticket 输出给开发者；
+ *   dev 脚本读 stdout ready JSON（含 token，仅内存，不打印），只把普通 Vite 页 URL 输出给开发者；
+ *   phase47 起本机同源普通 URL 免票直开，首启与后端重启都不再输出/要求 ticket；
  * - Vite（已装依赖，同进程 createServer）严格 127.0.0.1:<devPort>（默认 5173），HMR；proxy
- *   `/api/bootstrap`、`/ws` 到后端动态端口并保留 Origin/Host。默认固定 5173；仅自动化测试可用
+ *   `/api/bootstrap`、`/ws` 到后端动态端口并保留 Origin/Host（后端白名单含 dev 源，故同源普通页可免票）。默认固定 5173；仅自动化测试可用
  *   `SGS_DEV_PORT` 注入其它端口（不占 owner 5173）。
  * - SIGINT/SIGTERM/异常退出清理 esbuild ctx、Vite、后端子进程，不留孤儿。
  */
@@ -37,9 +38,8 @@ const firstReady = new Promise((resolveReady) => {
   firstReadyResolve = resolveReady;
 });
 
-function devUrl(ticket) {
-  return `${devOrigin}/#launch=${encodeURIComponent(ticket)}`;
-}
+// 普通同源 URL：无 fragment/query/ticket，可收藏/刷新；免票授权由后端校验 loopback + Host + 精确 dev Origin
+const devUrl = `${devOrigin}/`;
 
 function log(line) {
   process.stdout.write(`${line}\n`);
@@ -100,13 +100,13 @@ function spawnBackend(port) {
       if (!text) return;
       try {
         const info = JSON.parse(text);
-        if (info && info.type === 'ready' && typeof info.port === 'number' && typeof info.launchTicket === 'string') {
+        if (info && info.type === 'ready' && typeof info.port === 'number') {
           if (settled) return;
           settled = true;
           clearTimeout(readyTimer);
           backendPort = info.port;
           process.env.SGS_BACKEND_ORIGIN = `http://127.0.0.1:${info.port}`;
-          resolveSpawn({ port: info.port, launchTicket: info.launchTicket });
+          resolveSpawn();
         }
       } catch {
         // 非握手行不直接输出（可能含敏感信息）
@@ -154,13 +154,13 @@ async function restartBackend() {
   try {
     await stopBackend();
     const first = backendPort === 0;
-    const info = await spawnBackend(first ? 0 : backendPort);
+    await spawnBackend(first ? 0 : backendPort);
     if (first) {
       firstReadyResolve?.();
       firstReadyResolve = undefined;
-      log(`sanguosha dev: ${devUrl(info.launchTicket)}`);
+      log(`sanguosha dev: ${devUrl}`);
     } else {
-      log(`sanguosha dev: backend restarted (new ticket) — reopen ${devUrl(info.launchTicket)}`);
+      log(`sanguosha dev: backend restarted; URL unchanged: ${devUrl} (reload if a game page shows disconnected)`);
     }
   } catch (error) {
     process.stderr.write(`[backend] restart failed: ${error instanceof Error ? error.message : String(error)}; keeping previous process if alive\n`);

@@ -9,7 +9,7 @@ let fixtureRoot = '';
 let emptyRoot = '';
 let missingRoot = '';
 beforeAll(() => {
-  const base = resolve(process.cwd(), 'tmp', 'phase46-cutover-h1');
+  const base = resolve(process.cwd(), 'tmp', 'phase47-loopback-access');
   mkdirSync(base, { recursive: true });
   fixtureRoot = mkdtempSync(join(base, 'product-static-'));
   emptyRoot = mkdtempSync(join(base, 'product-empty-'));
@@ -65,8 +65,8 @@ describe('parseCliArgs：产品/测试/开发标志', () => {
   });
 });
 
-describe('startFromArgv：产品静态根、handshake、一次性 launch URL 与 opener', () => {
-  it('--handshake（dev/测试机器）：stdout 单行 ready JSON（protocol 2/port/origin/token/launchTicket/launchUrl），/healthz 真实可达，stderr 无秘密', async () => {
+describe('startFromArgv：产品静态根、handshake、plain URL 与 opener', () => {
+  it('--handshake（仅 dev/测试机器）：stdout 单行 ready JSON（protocol 2/port/origin/token/launchTicket/launchUrl 兼容形状），/healthz 真实可达，stderr 无秘密', async () => {
     const out = output();
     const started = await startFromArgv(['--port', '0', '--no-open', '--handshake', '--static', fixtureRoot], out.writeStdout, out.writeStderr);
     expect(started).not.toBeNull();
@@ -91,7 +91,7 @@ describe('startFromArgv：产品静态根、handshake、一次性 launch URL 与
     expect(JSON.parse(boot.body.toString('utf8'))).toEqual({ v: 2, token: started!.token });
   });
 
-  it('产品默认模式（defaultStaticRoot + --no-open）：stdout 只有含 #launch 的 URL，连接 token 绝不进 stdout/stderr；URL 可换 token 并种 cookie', async () => {
+  it('产品默认模式（defaultStaticRoot + --no-open）：stdout 只有 plain http://127.0.0.1:<port>/（无 #launch/ticket/token）；该 URL 无票 bootstrap 得 token+独立 cookie；旧有效 ticket 仍兼容', async () => {
     const out = output();
     const opened: string[] = [];
     const started = await startFromArgv(['--port', '0', '--no-open'], out.writeStdout, out.writeStderr, {
@@ -104,22 +104,39 @@ describe('startFromArgv：产品静态根、handshake、一次性 launch URL 与
     expect(out.stdout).toHaveLength(1);
     expect(out.stderr).toEqual([]);
     const line = out.stdout[0]!;
-    expect(line).toBe(`sanguosha: ${started!.launchUrl}`);
-    expect(line).toContain(`${started!.origin}/#launch=${started!.launchTicket}`);
+    expect(line).toBe(`sanguosha: ${started!.origin}/`);
+    expect(line).not.toContain('#');
+    expect(line).not.toContain('launch');
+    expect(line).not.toContain('ticket');
+    expect(line).not.toContain(started!.launchTicket);
     expect(line).not.toContain(started!.token);
     expect(out.stderr.join('\n')).not.toContain(started!.token);
+    expect(out.stderr.join('\n')).not.toContain(started!.launchTicket);
     // 根静态来自传入的 dist 绝对 realpath
     const index = await rawHttp(started!.port, { path: '/' });
+    expect(index.status).toBe(200);
     expect(index.body.toString('utf8')).toContain('product-fixture-index');
-    // URL fragment 里的 ticket 换 token + cookie
-    const ticket = line.split('#launch=')[1]!;
-    const boot = await rawHttp(started!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: started!.origin }, body: JSON.stringify({ ticket }) });
+    // phase47：普通 URL 的无票同源请求（无 cookie）直接得 token + HttpOnly cookie，不需要任何 fragment
+    const boot = await rawHttp(started!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: started!.origin }, body: '{}' });
     expect(boot.status).toBe(200);
+    expect(boot.headers['cache-control']).toBe('no-store');
+    expect(boot.headers.vary).toBe('Origin');
+    expect(boot.headers['x-content-type-options']).toBe('nosniff');
     expect(JSON.parse(boot.body.toString('utf8'))).toEqual({ v: 2, token: started!.token });
-    expect(cookieValueFromSetCookie(boot.headers['set-cookie'], bootstrapCookieName(started!.port))).toBeTruthy();
+    const cookie = cookieValueFromSetCookie(boot.headers['set-cookie'], bootstrapCookieName(started!.port))!;
+    expect(cookie.length).toBeGreaterThanOrEqual(43);
+    expect(cookie).not.toBe(started!.token);
+    expect(cookie).not.toBe(started!.launchTicket);
+    // 免票请求不消费可选 ticket：旧 #launch 有效票仍可一次性换 token + 签 cookie
+    const legacy = await rawHttp(started!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: started!.origin }, body: JSON.stringify({ ticket: started!.launchTicket }) });
+    expect(legacy.status).toBe(200);
+    expect(JSON.parse(legacy.body.toString('utf8'))).toEqual({ v: 2, token: started!.token });
+    expect(cookieValueFromSetCookie(legacy.headers['set-cookie'], bootstrapCookieName(started!.port))).toBe(cookie);
+    // 重放已消费票仍 401，不因同源免票而放行
+    expect((await rawHttp(started!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: started!.origin }, body: JSON.stringify({ ticket: started!.launchTicket }) })).status).toBe(401);
   });
 
-  it('默认 ready 后自动调用 opener（注入）：收到一次性 #launch URL 且无 token；失败只 stderr 提示手工打开，不输出 token', async () => {
+  it('默认 ready 后自动调用 opener（注入）：收到 plain URL 且无 token/ticket；失败只 stderr 提示手工打开 plain URL，不输出 token', async () => {
     const okOut = output();
     const opened: string[] = [];
     const started = await startFromArgv(['--port', '0'], okOut.writeStdout, okOut.writeStderr, {
@@ -128,10 +145,13 @@ describe('startFromArgv：产品静态根、handshake、一次性 launch URL 与
     });
     expect(started).not.toBeNull();
     closers.push(started!.close);
-    expect(opened).toEqual([started!.launchUrl]);
-    expect(opened[0]).toBe(`${started!.origin}/#launch=${started!.launchTicket}`);
+    expect(opened).toEqual([`${started!.origin}/`]);
+    expect(opened[0]).not.toContain('#');
     expect(opened[0]).not.toContain(started!.token);
+    expect(opened[0]).not.toContain(started!.launchTicket);
+    expect(okOut.stdout).toEqual([`sanguosha: ${started!.origin}/`]);
     expect(okOut.stdout.join('\n')).not.toContain(started!.token);
+    expect(okOut.stdout.join('\n')).not.toContain(started!.launchTicket);
     expect(okOut.stderr).toEqual([]);
 
     const failOut = output();
@@ -143,9 +163,13 @@ describe('startFromArgv：产品静态根、handshake、一次性 launch URL 与
     closers.push(failed!.close);
     const stderr = failOut.stderr.join('\n');
     expect(stderr).toContain('could not open system browser');
-    expect(stderr).toContain(failed!.launchUrl);
+    expect(stderr).toContain(`open this URL manually: ${failed!.origin}/`);
     expect(stderr).not.toContain(failed!.token);
+    expect(stderr).not.toContain(failed!.launchTicket);
+    expect(stderr).not.toContain('#launch');
+    expect(failOut.stdout).toEqual([`sanguosha: ${failed!.origin}/`]);
     expect(failOut.stdout.join('\n')).not.toContain(failed!.token);
+    expect(failOut.stdout.join('\n')).not.toContain(failed!.launchTicket);
     const health = await rawHttp(failed!.port, { path: '/healthz' });
     expect(health.status).toBe(200);
   });
@@ -212,7 +236,9 @@ describe('startFromArgv：缺产物/端口冲突/多实例/显式 dev origin', (
     // A 的 ticket 不能用于 B
     const cross = await rawHttp(b!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: b!.origin }, body: JSON.stringify({ ticket: a!.launchTicket }) });
     expect(cross.status).toBe(401);
-    // 各自用自己 URL 换 token
+    expect(cross.body.toString('utf8')).not.toContain(b!.token);
+    expect(cross.headers['set-cookie']).toBeUndefined();
+    // 各自用自己 ticket 换 token
     const bootA = await rawHttp(a!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: a!.origin }, body: JSON.stringify({ ticket: a!.launchTicket }) });
     const bootB = await rawHttp(b!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: b!.origin }, body: JSON.stringify({ ticket: b!.launchTicket }) });
     expect(JSON.parse(bootA.body.toString('utf8'))).toEqual({ v: 2, token: a!.token });
@@ -220,7 +246,17 @@ describe('startFromArgv：缺产物/端口冲突/多实例/显式 dev origin', (
     const cookieA = cookieValueFromSetCookie(bootA.headers['set-cookie'], aCookieName)!;
     const cookieB = cookieValueFromSetCookie(bootB.headers['set-cookie'], bCookieName)!;
     expect(cookieA).not.toBe(cookieB);
-    expect((await rawHttp(b!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: b!.origin, Cookie: `${bCookieName}=${cookieA}` }, body: '{}' })).status).toBe(401);
+    // phase47：B 收到 A 的 cookie 值（名字是 B 的）不算有效 cookie，但同源 loopback 按首次免票重签 B 自己的 cookie，绝不回 A 的 secret
+    const crossCookie = await rawHttp(b!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: b!.origin, Cookie: `${bCookieName}=${cookieA}` }, body: '{}' });
+    expect(crossCookie.status).toBe(200);
+    expect(JSON.parse(crossCookie.body.toString('utf8'))).toEqual({ v: 2, token: b!.token });
+    expect(cookieValueFromSetCookie(crossCookie.headers['set-cookie'], bCookieName)).toBe(cookieB);
+    expect(cookieValueFromSetCookie(crossCookie.headers['set-cookie'], bCookieName)).not.toBe(cookieA);
+    // A 的 cookie 名与值访问 B：名字不匹配，B 只发自己的 token/cookie
+    const foreignName = await rawHttp(b!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: b!.origin, Cookie: `${aCookieName}=${cookieA}` }, body: '{}' });
+    expect(foreignName.status).toBe(200);
+    expect(JSON.parse(foreignName.body.toString('utf8'))).toEqual({ v: 2, token: b!.token });
+    expect(cookieValueFromSetCookie(foreignName.headers['set-cookie'], bCookieName)).toBe(cookieB);
   });
 
   it('--origin（dev/测试显式页 origin）+ --handshake 无需 dist：精确放行显式 origin，规范 origin 亦可；不托管源码目录', async () => {
@@ -231,6 +267,11 @@ describe('startFromArgv：缺产物/端口冲突/多实例/显式 dev origin', (
     closers.push(started!.close);
     // 无静态根：'/' 404（不自动托管源码/仓库）
     expect((await rawHttp(started!.port, { path: '/' })).status).toBe(404);
+    // phase47：dev 页是精确允许的 loopback http 源，无票无 cookie 也免票得本后端 token + cookie
+    const viaDevPlain = await rawHttp(started!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: devOrigin }, body: '{}' });
+    expect(viaDevPlain.status).toBe(200);
+    expect(JSON.parse(viaDevPlain.body.toString('utf8'))).toEqual({ v: 2, token: started!.token });
+    expect(cookieValueFromSetCookie(viaDevPlain.headers['set-cookie'], bootstrapCookieName(started!.port))).toBeTruthy();
     const viaDev = await rawHttp(started!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: devOrigin }, body: JSON.stringify({ ticket: started!.launchTicket }) });
     expect(viaDev.status).toBe(200);
     expect(JSON.parse(viaDev.body.toString('utf8'))).toEqual({ v: 2, token: started!.token });
@@ -248,5 +289,13 @@ describe('startFromArgv：缺产物/端口冲突/多实例/显式 dev origin', (
     closers.push(third!.close);
     const other = await rawHttp(third!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: 'http://127.0.0.1:9999' }, body: JSON.stringify({ ticket: third!.launchTicket }) });
     expect(other.status).toBe(403);
+    // 未列出的 loopback 源即使无票也不免票被拒（403，不泄 token、不签 cookie、不消费票）
+    const otherPlain = await rawHttp(third!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: 'http://127.0.0.1:9999' }, body: '{}' });
+    expect(otherPlain.status).toBe(403);
+    expect(otherPlain.body.toString('utf8')).not.toContain(third!.token);
+    expect(otherPlain.headers['set-cookie']).toBeUndefined();
+    // 票未被上面的失败消费，合法 dev 源仍可用它一次性换 token
+    const stillValid = await rawHttp(third!.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: devOrigin }, body: JSON.stringify({ ticket: third!.launchTicket }) });
+    expect(stillValid.status).toBe(200);
   });
 });

@@ -93,8 +93,8 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
     expect(calls[0]!.url).not.toContain('ticket');
   });
 
-  it('已消费/过期 ticket（401）有界回退一次 {} + cookie 刷新；无 cookie 仍 401 报凭据失效；403 不回退', async () => {
-    // 带旧 ticket：第一次 401，第二次（无票，靠 cookie）200 → 成功拿 token
+  it('已消费/过期 ticket（401）有界回退一次 {}（phase47 后端下同源免票/ cookie 刷新成功）；两次都 401 报授权失败；403 不回退', async () => {
+    // 带旧 ticket：第一次 401，第二次（无票，由同源免票或 cookie 刷新）200 → 成功拿 token
     const history = new FakeHistory();
     const { fetchImpl, calls } = fakeFetch((call) => {
       const body = JSON.parse(call.init.body) as Record<string, unknown>;
@@ -105,7 +105,7 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
     expect(token).toBe('cookie-refreshed-token');
     expect(calls.map((call) => JSON.parse(call.init.body))).toEqual([{ ticket: 'stale-ticket' }, {}]);
     expect(history.calls[0]!.url).toBe('/?players=2');
-    // 旧链接 + 无有效 cookie：两次都 401 → ticket-rejected，只回退一次
+    // 非本机/未授权页即使回退也 401：两次即停 → ticket-rejected，只回退一次
     const history2 = new FakeHistory();
     const rejecting = fakeFetch(() => response(401, {}));
     const error = await bootstrapCredential({ fetchImpl: rejecting.fetchImpl, location: location({ hash: '#launch=old' }), history: history2 }).then(
@@ -125,7 +125,7 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
     expect(forbidden.calls).toHaveLength(1);
   });
 
-  it('无 ticket（刷新靠 HttpOnly cookie）发空对象 {}；空 #launch= 也去掉 fragment 但按无票处理', async () => {
+  it('普通无 ticket（phase47 本机同源免票或刷新靠 HttpOnly cookie）发空对象 {}；空 #launch= 也去掉 fragment 但按无票处理', async () => {
     const history = new FakeHistory();
     const { fetchImpl, calls } = fakeFetch(() => response(200, { v: 2, token: 'tok' }));
     await bootstrapCredential({ fetchImpl, location: location(), history });
@@ -194,7 +194,7 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
     // 凭据失效/不可达文案给 UI 直接显示
     const rejected = await bootstrapCredential({ ...base, fetchImpl: fakeFetch(() => response(401, {})).fetchImpl }).then(() => undefined, (e: unknown) => e as TransportError);
     expect(rejected).toBeInstanceOf(TransportError);
-    expect(rejected?.message).toBe('启动凭据已失效，请重新打开启动链接');
+    expect(rejected?.message).toBe('无法完成本机连接授权，请从本机启动的页面访问并重试');
     const down = await bootstrapCredential({
       ...base,
       fetchImpl: fakeFetch(() => { throw new Error('down'); }).fetchImpl,

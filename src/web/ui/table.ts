@@ -437,7 +437,7 @@ export class Table {
 
     const noticeNode = options?.notice
       ? (() => {
-          const p = el('p', 'setup-note');
+          const p = el('p', 'setup-note setup-error');
           p.id = 'setupError';
           p.setAttribute('role', 'alert');
           p.textContent = options.notice ?? '';
@@ -450,6 +450,11 @@ export class Table {
       const data = new FormData(form);
       const mode = parseModePreset(String(data.get('mode') ?? '')) ?? DEFAULT_SETUP.mode;
       const timer = parseTimerPreset(String(data.get('timer') ?? '')) ?? DEFAULT_SETUP.timer;
+      // 立即给出连接中反馈；异步失败会由 app 重建带错误的新表单并恢复可点按钮
+      noticeNode?.remove();
+      startButton.disabled = true;
+      startButton.textContent = '正在连接…';
+      startButton.setAttribute('aria-busy', 'true');
       onStart({ mode, timer }, this.prefillSeed);
     });
     panel.append(form);

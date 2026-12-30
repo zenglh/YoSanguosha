@@ -151,8 +151,9 @@ function resolveProductRoot(
  * CLI 启动入口：
  * - 产品默认（无 `--static`、无 `--origin`）：同源托管入口传入的 dist 构建产物 + `/ws`；缺产物启动前失败；
  * - `--handshake`：就绪后 stdout 只写一行 ready JSON（port/origin/token/launchTicket/launchUrl），仅 dev/测试读取；
- *   普通模式 stdout 只打印 `origin/#launch=<ticket>`，连接 token 绝不进 stdout/stderr/日志；
- * - 默认 ready 后调用系统 opener 打开一次性 `#launch` URL；`--no-open` 或 `--handshake` 不打开；opener 失败只 stderr 提示手工打开。
+ *   普通模式（phase47 起）stdout 只打印普通 `http://127.0.0.1:<port>/`，无 fragment/ticket，连接 token 绝不进 stdout/stderr/日志；
+ * - 默认 ready 后调用系统 opener 打开同一普通 URL（本机同源免票自授权）；`--no-open` 或 `--handshake` 不打开；opener 失败只 stderr 提示手工打开。
+ * - `launchTicket/launchUrl` 字段保留为旧 `#launch` 链接兼容与机器握手形状，普通输出不再使用。
  * 返回 null = 参数/启动失败（main 设非零退出码）。
  */
 export async function startFromArgv(
@@ -195,6 +196,7 @@ export async function startFromArgv(
     return null;
   }
   const { port, origin, token, launchTicket, launchUrl } = server;
+  const plainUrl = `${origin}/`;
   if (options.handshake) {
     // 机器可读握手：仅 dev/测试通道；不进普通日志，普通模式下列字段（尤其 token）不会写出
     writeStdout(
@@ -209,13 +211,13 @@ export async function startFromArgv(
       }),
     );
   } else {
-    writeStdout(`sanguosha: ${launchUrl}`);
+    writeStdout(`sanguosha: ${plainUrl}`);
     if (!options.noOpen) {
       const opener = runtime.openBrowser ?? defaultOpenBrowser(runtime.platform ?? process.platform);
       try {
-        await opener(launchUrl);
+        await opener(plainUrl);
       } catch {
-        writeStderr(`sanguosha: could not open system browser; open this URL manually: ${launchUrl}`);
+        writeStderr(`sanguosha: could not open system browser; open this URL manually: ${plainUrl}`);
       }
     }
   }

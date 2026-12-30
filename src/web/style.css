@@ -520,6 +520,11 @@ aside.log .logrow.kind-result { color:var(--accent); font-weight:600; }
 .setup-note { margin:0; padding:calc(6px * var(--ui)) calc(8px * var(--ui)); border-left:calc(2px * var(--ui)) solid #6b5638;
               border-radius:0 3px 3px 0; background:rgba(0,0,0,.18); color:#c3b39e; line-height:1.5;
               font-size:clamp(11px, calc(11.5px * var(--ui)), 17px); }
+/* phase47：启动失败必须一眼可见，不再与普通说明同样弱样式；role=alert 同步读屏 */
+.setup-error { padding:calc(9px * var(--ui)) calc(12px * var(--ui)); border:1px solid #e8816f;
+               border-left:calc(5px * var(--ui)) solid #ff7a63; border-radius:calc(4px * var(--ui));
+               background:rgba(116,28,20,.62); color:#ffe6dc; font-weight:700;
+               font-size:clamp(13px, calc(14px * var(--ui)), 19px); }
 .setup-actions { display:flex; justify-content:center; }
 .setup-start { min-height:48px; max-width:100%; cursor:pointer; white-space:normal;
                padding:calc(10px * var(--ui)) calc(44px * var(--ui)); border-radius:999px;
@@ -529,6 +534,7 @@ aside.log .logrow.kind-result { color:var(--accent); font-weight:600; }
                box-shadow:0 4px 16px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.35);
                transition:filter .14s ease, transform .08s ease; }
 .setup-start:hover { filter:brightness(1.08); }
+.setup-start:disabled { cursor:progress; opacity:.78; filter:saturate(.72); }
 .setup-start:active { transform:translateY(1px); }
 .setup-start:focus-visible { outline:3px solid #fff3d0; outline-offset:3px;
                              box-shadow:0 0 0 6px rgba(200,164,92,.4), 0 4px 16px rgba(0,0,0,.55); }

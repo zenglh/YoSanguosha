@@ -22,7 +22,7 @@ docs/
 
 | 要什么 | 去哪 |
 |---|---|
-| 某个 change 的范围与验收 | `openspec/changes/<change>/`（active）或 `openspec/changes/archive/YYYY-MM-DD-<change>/`（归档；2026-12-30 phase46 归档后全部 44 个实际 change 均已归档，active 为空） |
+| 某个 change 的范围与验收 | `openspec/changes/<change>/`（active）或 `openspec/changes/archive/YYYY-MM-DD-<change>/`（归档；2026-12-30 phase47 归档后全部 45 个实际 change 均已归档，active 为空） |
 | 序号↔change 名、依赖顺序、里程碑怎么切的 | `docs/decisions/20261012-M1变更切分与依赖顺序.md` |
 | 军争篇/风火林山何时纳入 | `docs/decisions/20261012-军争篇与风火林山的纳入时机.md` |
 | 里程碑与命令速查 | 根目录 `CLAUDE.md` |
@@ -31,7 +31,7 @@ docs/
 
 ## decisions/
 
-- [20261230-权威后端与多客户端架构](decisions/20261230-权威后端与多客户端架构.md) — owner 批准的独立 Node 权威后端、多客户端方向与 phase45/phase46 切分。**两者均已实现、经独立审查签收并归档**：phase45 建后端基础（协议 v1，`tmp/review-phase45/report.md`）；phase46 切 Web 纯远程客户端、协议 v2 独占、同源 `pnpm start`/`pnpm dev`、删旧内嵌生产路径（r1 `tmp/review-phase46/report.md` 需修仅 H2-01 → 修复 `tmp/phase46-fix-h201/report.md` → r2 `tmp/review-phase46/r2.md` 最终可签收；归档 `2026-12-30-phase46-web-remote-client-cutover`）。残余未实机矩阵、慢 socket/跨浏览器/触屏/读屏/WAN 未测、Godot/stdio/resume/多人类未做；owner 人工验收未单独记录。终态见决策档文末。
+- [20261230-权威后端与多客户端架构](decisions/20261230-权威后端与多客户端架构.md) — owner 批准的独立 Node 权威后端、多客户端方向与 phase45/phase46 切分，后续 phase47 免票 loopback 同源自授权。**phase45、phase46 与 phase47 均已实现、经独立审查签收并归档**：phase45 建后端基础（协议 v1，`tmp/review-phase45/report.md`）；phase46 切 Web 纯远程客户端、协议 v2 独占、同源 `pnpm start`/`pnpm dev`、删旧内嵌生产路径（r1 `tmp/review-phase46/report.md` 需修仅 H2-01 → 修复 `tmp/phase46-fix-h201/report.md` → r2 `tmp/review-phase46/r2.md` 最终可签收；归档 `2026-12-30-phase46-web-remote-client-cutover`）；phase47 起普通 `http://127.0.0.1:<port>/`（dev 默认 `http://127.0.0.1:5173/`）直接打开可玩，ticket 已非必需、仅旧 `#launch` 可选兼容，启动失败可见可重试，安全模型仍限单机单人 loopback、不防本机恶意进程/浏览器扩展（`tmp/review-phase47/report.md` 可签收无必改；归档 `2026-12-30-phase47-ticketless-loopback-bootstrap`；收尾 `tmp/docs-cleanup-phase47/report.md`）。残余未实机矩阵、慢 socket/跨浏览器/触屏/读屏/WAN 未测、Godot/stdio/resume/多人类未做；owner 人工验收未单独记录。终态见决策档文末。
 
 ## bug-log.md
 

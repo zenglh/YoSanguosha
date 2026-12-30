@@ -16,6 +16,8 @@ import { SessionHost } from '../session/host';
  * 只绑 `127.0.0.1`、默认端口 0；随机令牌只在 `hello.token` 与同源 `POST /api/bootstrap` 成功响应出现；
  * Host/Origin 精确白名单；`maxPayload=65536`、只文本帧。
  * phase46 A 段起：`/healthz` 报协议 2，新增一次性 launch ticket + 按端口 HttpOnly cookie 的 bootstrap；
+ * phase47 起本机同源普通 URL 免票：仅本函数实际只绑 `127.0.0.1` 才把 `trustedLoopback` 交给 BootstrapGate，
+ * 非 loopback `--origin` 仍只凭有效 ticket/合法 cookie；ticket 保留为可选兼容。WS 握手仍必须有效 token + Origin/Host。
  * 静态根仍只由调用方显式给出（产品 CLI main 传 realpath(dist)，测试传 `--static` 夹具）。
  */
 
@@ -38,7 +40,7 @@ export interface LoopbackServerOptions {
   readonly logError?: (message: string) => void;
   /** ws 传输层未写回字节高水位（超出后让 channel 排队，默认 1 MiB） */
   readonly maxTransportBufferedBytes?: number;
-  /** 一次性 launch ticket 有效期（默认 5 分钟；测试可注入短 TTL，不写普通日志） */
+  /** 可选兼容：一次性 launch ticket 有效期（默认 5 分钟；测试可注入短 TTL，不写普通日志） */
   readonly launchTicketTtlMs?: number;
 }
 
@@ -48,9 +50,9 @@ export interface LoopbackServer {
   readonly token: string;
   readonly host: SessionHost;
   readonly staticRoot: string | null;
-  /** 一次性短期启动凭据（只放页面 fragment；不是连接 token；成功 bootstrap 即失效） */
+  /** 可选兼容：一次性短期启动凭据（旧 `#launch` 链接用；不是连接 token；成功 bootstrap 即失效；默认入口不再输出） */
   readonly launchTicket: string;
-  /** `origin/#launch=<ticket>`（CLI 打开/打印用） */
+  /** 可选兼容：`origin/#launch=<ticket>`（仅旧链接/机器握手/测试；普通 CLI/dev 打开 plain `origin/`） */
   readonly launchUrl: string;
   close(): Promise<void>;
 }
@@ -289,6 +291,8 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
     port,
     clock: options.clock ?? systemClock,
     allowedOrigins,
+    // 本服务器只 bind 127.0.0.1（见上方 listen）；免票自授权仅在此可信 loopback 传输上开启
+    trustedLoopback: true,
     ...(options.launchTicketTtlMs !== undefined ? { ticketTtlMs: options.launchTicketTtlMs } : {}),
   });
 
