@@ -1,0 +1,765 @@
+[
+  {
+    "name": "version-2",
+    "expected": "UNSUPPORTED_VERSION",
+    "frame": {
+      "v": 2,
+      "t": "bye",
+      "reason": "left"
+    }
+  },
+  {
+    "name": "missing-t",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1
+    }
+  },
+  {
+    "name": "unknown-t",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "snapshot",
+      "seq": 1
+    }
+  },
+  {
+    "name": "hello-resumable-true",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "hello",
+      "protocol": 1,
+      "serverVersion": "x",
+      "connectionId": "c1",
+      "resumable": true
+    }
+  },
+  {
+    "name": "hello-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "hello",
+      "protocol": 1,
+      "serverVersion": "x",
+      "connectionId": "c1",
+      "resumable": false,
+      "token": "leak"
+    }
+  },
+  {
+    "name": "hello-bad-protocol",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "hello",
+      "protocol": 2,
+      "serverVersion": "x",
+      "connectionId": "c1",
+      "resumable": false
+    }
+  },
+  {
+    "name": "started-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "started",
+      "seq": 1,
+      "gameId": "g1",
+      "viewerSeat": 0,
+      "setup": {
+        "mode": "1v1",
+        "timer": 30,
+        "seatCount": 2,
+        "seed": 1,
+        "explicitSeed": true
+      },
+      "players": [],
+      "extra": 1
+    }
+  },
+  {
+    "name": "started-bad-seat-count",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "started",
+      "seq": 1,
+      "gameId": "g1",
+      "viewerSeat": 0,
+      "setup": {
+        "mode": "1v1",
+        "timer": 30,
+        "seatCount": 3,
+        "seed": 1,
+        "explicitSeed": true
+      },
+      "players": []
+    }
+  },
+  {
+    "name": "started-seq-zero",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "started",
+      "seq": 0,
+      "gameId": "g1",
+      "viewerSeat": 0,
+      "setup": {
+        "mode": "1v1",
+        "timer": 30,
+        "seatCount": 2,
+        "seed": 1,
+        "explicitSeed": true
+      },
+      "players": []
+    }
+  },
+  {
+    "name": "event-unknown-kind",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "event",
+      "seq": 2,
+      "event": {
+        "kind": "exploded",
+        "state": {
+          "turnSeat": 0,
+          "players": [
+            {
+              "seat": 0,
+              "name": "你",
+              "controller": "human",
+              "generalId": "caocao",
+              "kingdom": "wei",
+              "hp": 4,
+              "maxHp": 4,
+              "alive": true,
+              "dying": false,
+              "faceDown": false,
+              "chained": false,
+              "phase": "start",
+              "handCount": 2,
+              "equips": [
+                {
+                  "slot": "weapon",
+                  "card": {
+                    "id": 21,
+                    "objectName": "Crossbow",
+                    "suit": "club",
+                    "number": 1,
+                    "type": "equip"
+                  }
+                }
+              ],
+              "judgeZone": [],
+              "buqu": [],
+              "role": "lord",
+              "isLord": true
+            },
+            {
+              "seat": 1,
+              "name": "电脑1",
+              "controller": "ai",
+              "generalId": "liubei",
+              "kingdom": "shu",
+              "hp": 4,
+              "maxHp": 4,
+              "alive": true,
+              "dying": false,
+              "faceDown": false,
+              "chained": false,
+              "phase": "notActive",
+              "handCount": 4,
+              "equips": [],
+              "judgeZone": [],
+              "buqu": [],
+              "role": null,
+              "isLord": false
+            }
+          ],
+          "hand": [
+            {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic"
+            },
+            {
+              "id": 2,
+              "objectName": "jink",
+              "suit": "heart",
+              "number": 2,
+              "type": "basic"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "event-missing-state",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "event",
+      "seq": 2,
+      "event": {
+        "kind": "game-started"
+      }
+    }
+  },
+  {
+    "name": "event-state-raw-player-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "event",
+      "seq": 2,
+      "event": {
+        "kind": "state-changed",
+        "state": {
+          "turnSeat": 0,
+          "players": [
+            {
+              "seat": 0,
+              "name": "你",
+              "controller": "human",
+              "generalId": "caocao",
+              "kingdom": "wei",
+              "hp": 4,
+              "maxHp": 4,
+              "alive": true,
+              "dying": false,
+              "faceDown": false,
+              "chained": false,
+              "phase": "start",
+              "handCount": 2,
+              "equips": [
+                {
+                  "slot": "weapon",
+                  "card": {
+                    "id": 21,
+                    "objectName": "Crossbow",
+                    "suit": "club",
+                    "number": 1,
+                    "type": "equip"
+                  }
+                }
+              ],
+              "judgeZone": [],
+              "buqu": [],
+              "role": "lord",
+              "isLord": true,
+              "skills": []
+            },
+            {
+              "seat": 1,
+              "name": "电脑1",
+              "controller": "ai",
+              "generalId": "liubei",
+              "kingdom": "shu",
+              "hp": 4,
+              "maxHp": 4,
+              "alive": true,
+              "dying": false,
+              "faceDown": false,
+              "chained": false,
+              "phase": "notActive",
+              "handCount": 4,
+              "equips": [],
+              "judgeZone": [],
+              "buqu": [],
+              "role": null,
+              "isLord": false
+            }
+          ],
+          "hand": [
+            {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic"
+            },
+            {
+              "id": 2,
+              "objectName": "jink",
+              "suit": "heart",
+              "number": 2,
+              "type": "basic"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "log-empty",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "log",
+      "seq": 3,
+      "entries": []
+    }
+  },
+  {
+    "name": "log-unknown-kind",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "log",
+      "seq": 3,
+      "entries": [
+        {
+          "kind": "gossip",
+          "text": "x"
+        }
+      ]
+    }
+  },
+  {
+    "name": "log-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "log",
+      "seq": 3,
+      "entries": [
+        {
+          "kind": "info",
+          "text": "x",
+          "raw": {}
+        }
+      ]
+    }
+  },
+  {
+    "name": "prompt-unknown-kind",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "trade",
+        "seat": 0
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-play-missing-activeSkills",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "play",
+        "seat": 0,
+        "candidates": []
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-play-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "play",
+        "seat": 0,
+        "candidates": [],
+        "activeSkills": [],
+        "req": {}
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-card-view-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "guanxing",
+        "seat": 0,
+        "reason": "guanxing",
+        "cards": [
+          {
+            "optionId": "c0",
+            "card": {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic",
+              "ignoreDistance": true
+            }
+          }
+        ]
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-card-view-id-zero",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "guanxing",
+        "seat": 0,
+        "reason": "guanxing",
+        "cards": [
+          {
+            "optionId": "c0",
+            "card": {
+              "id": 0,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic"
+            }
+          }
+        ]
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-card-view-bad-suit",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "guanxing",
+        "seat": 0,
+        "reason": "guanxing",
+        "cards": [
+          {
+            "optionId": "c0",
+            "card": {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "red",
+              "number": 7,
+              "type": "basic"
+            }
+          }
+        ]
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-duplicate-optionId",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "guanxing",
+        "seat": 0,
+        "reason": "guanxing",
+        "cards": [
+          {
+            "optionId": "c0",
+            "card": {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic"
+            }
+          },
+          {
+            "optionId": "c0",
+            "card": {
+              "id": 2,
+              "objectName": "jink",
+              "suit": "heart",
+              "number": 2,
+              "type": "basic"
+            }
+          }
+        ]
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-optionId-too-long",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "guanxing",
+        "seat": 0,
+        "reason": "guanxing",
+        "cards": [
+          {
+            "optionId": "ccccccccccccccccccccccccccccccccc",
+            "card": {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic"
+            }
+          }
+        ]
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-bad-timer",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "invoke-skill",
+        "seat": 0,
+        "skill": "bazhen",
+        "hint": {}
+      },
+      "timer": {
+        "mode": "finite",
+        "timeoutMs": 45000
+      }
+    }
+  },
+  {
+    "name": "prompt-timer-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "invoke-skill",
+        "seat": 0,
+        "skill": "bazhen",
+        "hint": {}
+      },
+      "timer": {
+        "mode": "unlimited",
+        "timeoutMs": 0
+      }
+    }
+  },
+  {
+    "name": "prompt-hint-malformed-seat-tag",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "invoke-skill",
+        "seat": 0,
+        "skill": "bazhen",
+        "hint": {
+          "target": {
+            "kind": "seat"
+          }
+        }
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "prompt-hint-card-tag-bad-card",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "prompt",
+      "seq": 4,
+      "requestId": "p1",
+      "prompt": {
+        "kind": "invoke-skill",
+        "seat": 0,
+        "skill": "bazhen",
+        "hint": {
+          "target": {
+            "kind": "card",
+            "card": {
+              "id": 1,
+              "objectName": "slash",
+              "suit": "spade",
+              "number": 7,
+              "type": "basic",
+              "extra": 1
+            }
+          }
+        }
+      },
+      "timer": {
+        "mode": "unlimited"
+      }
+    }
+  },
+  {
+    "name": "promptclosed-bad-reason",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "promptClosed",
+      "seq": 5,
+      "requestId": "p1",
+      "reason": "expired"
+    }
+  },
+  {
+    "name": "targets-duplicate-seats",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "targets",
+      "queryId": "q1",
+      "requestId": "p1",
+      "optionId": "c0",
+      "legalSeats": [
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "error-unknown-code",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "error",
+      "code": "TOO_SLOW",
+      "message": "x"
+    }
+  },
+  {
+    "name": "error-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "error",
+      "code": "INTERNAL",
+      "message": "x",
+      "detail": "secret"
+    }
+  },
+  {
+    "name": "error-ref-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "error",
+      "code": "INTERNAL",
+      "message": "x",
+      "ref": {
+        "command": "ack",
+        "token": "x"
+      }
+    }
+  },
+  {
+    "name": "bye-unknown-reason",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "bye",
+      "reason": "bored"
+    }
+  },
+  {
+    "name": "gameOver-bad-role",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "gameOver",
+      "seq": 9,
+      "outcome": {
+        "winnerSeats": [
+          0
+        ],
+        "revealedRoles": [
+          {
+            "seat": 0,
+            "role": "emperor"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "gameOver-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 1,
+      "t": "gameOver",
+      "seq": 9,
+      "outcome": {
+        "winnerSeats": [
+          0
+        ],
+        "revealedRoles": [
+          {
+            "seat": 0,
+            "role": "lord"
+          }
+        ],
+        "winners": []
+      }
+    }
+  }
+]

@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "t": "prompt",
+  "seq": 10,
+  "requestId": "p1",
+  "prompt": {
+    "kind": "play",
+    "seat": 0,
+    "candidates": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": -3,
+          "objectName": "slash",
+          "suit": "nosuitRed",
+          "number": 7,
+          "type": "basic",
+          "subcards": [
+            11,
+            12
+          ],
+          "viewAsSkill": "wusheng"
+        },
+        "requiresTargets": true,
+        "minTargets": 1
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 21,
+          "objectName": "Crossbow",
+          "suit": "club",
+          "number": 1,
+          "type": "equip"
+        },
+        "requiresTargets": false,
+        "minTargets": 0
+      },
+      {
+        "optionId": "c2",
+        "card": {
+          "id": -6,
+          "objectName": "slash",
+          "suit": "nosuitBlack",
+          "number": 8,
+          "type": "basic",
+          "subcards": [
+            13,
+            14
+          ],
+          "viewAsSkill": "Spear"
+        },
+        "requiresTargets": true,
+        "minTargets": 1
+      }
+    ],
+    "activeSkills": [
+      {
+        "skill": "zhiheng"
+      }
+    ]
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

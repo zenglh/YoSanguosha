@@ -15,86 +15,14 @@ import type {
 import type { Player } from '../engine/player';
 import { Notify } from '../engine/presenter';
 import type { Card } from '../engine/types';
+import { fallbackFor } from '../shared/timeout-policy';
+
+// phase45：托管策略搬到 `src/shared/timeout-policy.ts`（服务端与旧 Web 唯一一份）；这里再导出兼容旧 import。
+export { fallbackCardValue, forcedFallback } from '../shared/timeout-policy';
 
 export interface PendingRequest {
   kind: Notify;
   payload: unknown;
-}
-
-/**
- * 托管选牌用的稳定留牌价值：越小越先交出去（W 校准：按具体牌定价，不再「装备一律低于锦囊」）。
- * - 低值基本牌：其它基本 10 < 杀 20 < 闪 30；
- * - 可弃的低值锦囊：过河拆桥 45、借刀杀人 46、决斗 48、南蛮/万箭 50、乐/兵粮 55、闪电 50 左右；
- * - 装备：武器/防具/坐骑 80–84（麒麟弓、青釭剑、诸葛连弩、八卦阵等保护牌不再被当成 60 垫底送走）；
- * - 高价值牌最后：顺手 72、五谷 84、桃园 86、无中 90、无懈 95、桃 100。
- * 好施 seed12 手牌：两张杀 + 过河 + 决斗 是最低的四张；青釭剑/麒麟弓/无中/无懈全部保留。
- */
-export function fallbackCardValue(card: Card): number {
-  switch (card.objectName) {
-    case 'peach':
-      return 100;
-    case 'nullification':
-      return 95;
-    case 'ex_nihilo':
-      return 90;
-    case 'god_salvation':
-      return 86;
-    case 'amazing_grace':
-      return 84;
-    case 'snatch':
-      return 72;
-    case 'dismantlement':
-      return 45;
-    case 'collateral':
-      return 46;
-    case 'duel':
-      return 48;
-    case 'savage_assault':
-    case 'archery_attack':
-    case 'lightning':
-      return 50;
-    case 'indulgence':
-    case 'supply_shortage':
-      return 55;
-    case 'jink':
-      return 30;
-    case 'slash':
-      return 20;
-    default:
-      break;
-  }
-  if (card.type === 'equip') {
-    // 装备按槽位/关键度：武器（麒麟弓/青釭剑/连弩等）82、防具 84、坐骑 80；均低于无中(90)等保护牌
-    if (/Bow|Sword|Crossbow|Spear|Axe|Halberd|Blade|DoubleSword|IceSword|Qinggang/i.test(card.objectName)) return 82;
-    if (/EightDiagram|Renwang|Vine/i.test(card.objectName)) return 84;
-    return 80;
-  }
-  if (card.type === 'trick') return 60;
-  if (card.type === 'basic') return 10;
-  return 60;
-}
-
-/**
- * `forced` 选牌（不可取消）在超时/未选足时的**托管自动选择**（phase33 W 一般 UX）：
- * 不再机械地取候选前 N 张，而是按用途选最有利的牌——
- * - 拼点（目标方必须亮一张）：出点数最大的手牌（同点先出留牌价值低的），最大化拼点胜算；
- * - 其余强制选牌（好施强制给出一半手牌等）：先交出留牌价值最低的牌（废牌/装备/锦囊在前，桃最后），
- *   同值按候选顺序稳定破平。
- * 纯函数，供 `HumanAgent` 超时托管与界面「取消」路径共用，可直接单测。
- */
-export function forcedFallback(req: SelectCardsRequest): Card[] {
-  const count = Math.max(0, Math.min(req.max, req.candidates.length, Math.max(req.min, 0)));
-  if (count === 0) return [];
-  if (req.reason === 'pindian') {
-    const ranked = [...req.candidates].sort(
-      (a, b) => b.number - a.number || fallbackCardValue(a) - fallbackCardValue(b) || a.id - b.id,
-    );
-    return ranked.slice(0, count);
-  }
-  const ranked = [...req.candidates].sort(
-    (a, b) => fallbackCardValue(a) - fallbackCardValue(b) || a.id - b.id,
-  );
-  return ranked.slice(0, count);
 }
 
 /**
@@ -125,7 +53,7 @@ export class HumanAgent implements Agent {
   constructor(private readonly fallbackAfterMs = 0) {}
 
   askForCard(player: Player, req: CardRequest): Promise<Card | null> {
-    return this.enqueue(Notify.CardAsked, { player, req }, null);
+    return this.enqueue(Notify.CardAsked, { player, req }, fallbackFor('respond-card'));
   }
 
   /**
@@ -136,12 +64,12 @@ export class HumanAgent implements Agent {
    * 无 UI 的场景请用 `AiAgent`。
    */
   askForUseCard(player: Player, req: UseCardRequest): Promise<UseCardAnswer | null> {
-    return this.enqueue(Notify.UseCardAsked, { player, req }, null);
+    return this.enqueue(Notify.UseCardAsked, { player, req }, fallbackFor('use-card'));
   }
 
   /** 出牌阶段的完整决策（出牌或发动主动技能）；超时托管为放弃（null） */
   askForPlayAction(player: Player, req: PlayRequest): Promise<PlayAnswer | null> {
-    return this.enqueue(Notify.UseCardAsked, { player, req }, null);
+    return this.enqueue(Notify.UseCardAsked, { player, req }, fallbackFor('play'));
   }
 
   /**
@@ -150,15 +78,12 @@ export class HumanAgent implements Agent {
    */
   askForCards(player: Player, req: SelectCardsRequest): Promise<Card[] | null> {
     // forced（拼点目标必须亮牌 / 好施强制给牌）：不可取消，超时由系统按最优顺序自动选择
-    const fallback = req.forced ? forcedFallback(req) : null;
-    return this.enqueue(Notify.SelectCardsAsked, { player, req }, fallback);
+    return this.enqueue(Notify.SelectCardsAsked, { player, req }, fallbackFor('select-cards', req));
   }
 
   askForChoice(player: Player, req: ChoiceRequest): Promise<string> {
     // 英魂（Chibi default_choice=d1tx）：超时默认选「摸1弃X」而不是「摸X弃1」，避免给敌方补牌
-    const fallback =
-      req.skill === 'yinghun' && req.choices.includes('d1tx') ? 'd1tx' : (req.choices[0] ?? '');
-    return this.enqueue(Notify.ChoiceAsked, { player, req }, fallback);
+    return this.enqueue(Notify.ChoiceAsked, { player, req }, fallbackFor('choice', req));
   }
 
   askForPlayerChosen(
@@ -167,7 +92,7 @@ export class HumanAgent implements Agent {
     reason: string,
   ): Promise<Player | null> {
     // `reason` 是引擎给的「为什么让你选」——界面拿它写提示，不能丢
-    return this.enqueue(Notify.PlayerChosenAsked, { player, candidates, reason }, null);
+    return this.enqueue(Notify.PlayerChosenAsked, { player, candidates, reason }, fallbackFor('choose-player'));
   }
 
   askForPlayersChosen(
@@ -175,18 +100,20 @@ export class HumanAgent implements Agent {
     candidates: Player[],
     opts: { min: number; max: number; reason: string },
   ): Promise<Player[] | null> {
-    const fallback = candidates.slice(0, Math.max(0, opts.min));
-    return this.enqueue(Notify.PlayersChosenAsked, { player, candidates, min: opts.min, max: opts.max, reason: opts.reason }, fallback);
+    return this.enqueue(
+      Notify.PlayersChosenAsked,
+      { player, candidates, min: opts.min, max: opts.max, reason: opts.reason },
+      fallbackFor('choose-players', { candidates, min: opts.min }),
+    );
   }
 
   askForSkillInvoke(player: Player, skill: string, data?: unknown): Promise<boolean> {
-    return this.enqueue(Notify.SkillInvokeAsked, { player, skill, data }, false);
+    return this.enqueue(Notify.SkillInvokeAsked, { player, skill, data }, fallbackFor('invoke-skill'));
   }
 
   askForDiscard(player: Player, req: DiscardRequest): Promise<Card[]> {
     // 转化选源牌（allowCancel）：超时托管按「放弃本次转化」处理（空数组），不代选牌
-    const fallback = req.allowCancel ? [] : req.candidates.slice(0, req.count);
-    return this.enqueue(Notify.DiscardAsked, { player, req }, fallback);
+    return this.enqueue(Notify.DiscardAsked, { player, req }, fallbackFor('discard', req));
   }
 
   /**
@@ -194,7 +121,7 @@ export class HumanAgent implements Agent {
    * （没有明牌就表示「要一张手牌」）。
    */
   askForCardChosen(player: Player, req: CardChoiceRequest): Promise<Card | null> {
-    return this.enqueue(Notify.CardChosenAsked, { player, req }, req.visible[0] ?? null);
+    return this.enqueue(Notify.CardChosenAsked, { player, req }, fallbackFor('choose-card', req));
   }
 
   /**
@@ -202,7 +129,7 @@ export class HumanAgent implements Agent {
    * 超时托管 / 取消返回 null = 保持原顺序全部置顶（不扣任何牌）。
    */
   askForGuanxing(player: Player, req: GuanxingRequest): Promise<GuanxingAnswer | null> {
-    return this.enqueue(Notify.GuanxingAsked, { player, req }, null);
+    return this.enqueue(Notify.GuanxingAsked, { player, req }, fallbackFor('guanxing'));
   }
 
   /** UI 调用：把用户的选择交回引擎 */

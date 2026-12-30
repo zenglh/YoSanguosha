@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "src/server/**/*.ts",
+    "src/protocol/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/engine/**/*.ts",
+    "src/ai/**/*.ts",
+    "tests/protocol/**/*.ts",
+    "tests/server/**/*.ts"
+  ]
+}

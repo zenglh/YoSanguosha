@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "t": "targets",
+  "queryId": "q1",
+  "requestId": "p2",
+  "optionId": "c0",
+  "legalSeats": [
+    1,
+    2
+  ]
+}

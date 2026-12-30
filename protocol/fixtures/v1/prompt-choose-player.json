@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "t": "prompt",
+  "seq": 16,
+  "requestId": "p7",
+  "prompt": {
+    "kind": "choose-player",
+    "seat": 0,
+    "candidateSeats": [
+      0,
+      1
+    ],
+    "reason": "leiji"
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

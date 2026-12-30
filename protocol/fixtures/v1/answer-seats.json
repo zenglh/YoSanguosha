@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "t": "answer",
+  "requestId": "p9",
+  "answer": {
+    "kind": "seats",
+    "seats": [
+      1,
+      2
+    ]
+  }
+}

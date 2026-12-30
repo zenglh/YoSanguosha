@@ -20,3 +20,6 @@ tmp/*
 
 # 参考截图（外部游戏截图，版权与体积原因不入库；仅供人工对照）
 docs/参考截图/
+
+# 服务端构建产物（pnpm build:server 生成，可重建，不入 git）
+dist-server/

@@ -10,6 +10,10 @@
  * 才退到时间与高精度计时器的异或（极端回退，熵低，仅保证页面还能开一局）。
  */
 
+import { successorSeed } from '../shared/game-setup';
+
+export { successorSeed };
+
 /** 0 不是合法的新种子（留作显式 `?seed=0` 的确定性入口）；其余映射到 1..0xffffffff */
 function positiveUint32(value: number): number {
   const normalized = value >>> 0;
@@ -63,13 +67,6 @@ export function resolveSeed(search: string, random: () => number = cryptoUint32)
   return explicit !== undefined ? explicit : newSeed(random);
 }
 
-/**
- * 显式调试种子下重开的后继种子（phase41）：取上一局种子的无符号 32 位值加一，
- * `0xffffffff` 溢出回到 `0`。`Rng` 本就按 `>>> 0` 归一，所以整串对局确定可复现。
- */
-export function successorSeed(previous: number): number {
-  return ((previous >>> 0) + 1) >>> 0;
-}
 
 /**
  * 重开一局用哪个种子：

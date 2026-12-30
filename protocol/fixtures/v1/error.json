@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "t": "error",
+  "code": "STALE_REQUEST",
+  "message": "request is not active",
+  "ref": {
+    "command": "answer",
+    "requestId": "p1"
+  }
+}

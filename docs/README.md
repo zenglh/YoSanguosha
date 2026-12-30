@@ -22,7 +22,7 @@ docs/
 
 | 要什么 | 去哪 |
 |---|---|
-| 某个 change 的范围与验收 | `openspec/changes/<change>/`（active）或 `openspec/changes/archive/YYYY-MM-DD-<change>/`（归档；2026-12-29 起全部 42 个实际 change 均已归档，active 为空） |
+| 某个 change 的范围与验收 | `openspec/changes/<change>/`（active）或 `openspec/changes/archive/YYYY-MM-DD-<change>/`（归档；2026-12-30 phase45 归档后全部 43 个实际 change 均已归档，active 为空） |
 | 序号↔change 名、依赖顺序、里程碑怎么切的 | `docs/decisions/20261012-M1变更切分与依赖顺序.md` |
 | 军争篇/风火林山何时纳入 | `docs/decisions/20261012-军争篇与风火林山的纳入时机.md` |
 | 里程碑与命令速查 | 根目录 `CLAUDE.md` |
@@ -30,6 +30,8 @@ docs/
 它是上述几份的**摘要**，随 change 逐个建立而逐步作废。冲突时以权威那份为准。
 
 ## decisions/
+
+- [20261230-权威后端与多客户端架构](decisions/20261230-权威后端与多客户端架构.md) — owner 批准的独立 Node 权威后端、协议 v1 与 phase45/phase46 切分（phase45 实现交付，2026-12-30 独立审查签收并归档；旧 Web 仍内嵌引擎、产品未切换，phase46 待做，未 owner 人工验收）
 
 ## bug-log.md
 

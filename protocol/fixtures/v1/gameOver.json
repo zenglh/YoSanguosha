@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "t": "gameOver",
+  "seq": 200,
+  "outcome": {
+    "winnerSeats": [
+      0,
+      2
+    ],
+    "revealedRoles": [
+      {
+        "seat": 0,
+        "role": "lord"
+      },
+      {
+        "seat": 1,
+        "role": "rebel"
+      },
+      {
+        "seat": 2,
+        "role": "loyalist"
+      }
+    ],
+    "turn": 14
+  }
+}

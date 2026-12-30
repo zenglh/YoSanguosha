@@ -1,0 +1,41 @@
+{
+  "v": 1,
+  "t": "prompt",
+  "seq": 14,
+  "requestId": "p5",
+  "prompt": {
+    "kind": "discard",
+    "seat": 0,
+    "options": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      }
+    ],
+    "count": 2,
+    "reason": "Spear",
+    "purpose": "viewAs",
+    "asCard": "slash",
+    "allowCancel": true
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

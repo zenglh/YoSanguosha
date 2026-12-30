@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "t": "prompt",
+  "seq": 11,
+  "requestId": "p2",
+  "prompt": {
+    "kind": "use-card",
+    "seat": 1,
+    "candidates": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": -4,
+          "objectName": "iron_chain",
+          "suit": "spade",
+          "number": 10,
+          "type": "trick",
+          "subcards": [
+            31
+          ],
+          "viewAsSkill": "lianhuan",
+          "recast": true
+        },
+        "requiresTargets": false,
+        "minTargets": 0
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": -5,
+          "objectName": "iron_chain",
+          "suit": "spade",
+          "number": 10,
+          "type": "trick",
+          "subcards": [
+            31
+          ],
+          "viewAsSkill": "lianhuan"
+        },
+        "requiresTargets": true,
+        "minTargets": 1
+      }
+    ],
+    "purpose": "luanwu",
+    "subjectSeat": 0,
+    "allowedTargetSeats": [
+      0,
+      2
+    ]
+  },
+  "timer": {
+    "mode": "unlimited"
+  }
+}

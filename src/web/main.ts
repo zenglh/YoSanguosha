@@ -446,7 +446,8 @@ let current: UiRequest | undefined;
  * 这里只按单调时钟刷新「剩余 N 秒」显示，有限时限才启动；不限时 / 无询问 / 清理后不跑任何定时器。
  */
 let askStartedAt: number | undefined;
-let countdownTicker: ReturnType<typeof setInterval> | undefined;
+// phase45：项目新增 @types/node 后全局 setInterval 返回类型变成 NodeJS.Timeout；这里存的是 window.setInterval 的 DOM 数值句柄
+let countdownTicker: number | undefined;
 const COUNTDOWN_TICK_MS = 200;
 let play: PlaySelection = emptyPlay;
 /**

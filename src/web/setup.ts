@@ -1,3 +1,30 @@
+import {
+  ALLOWED_SEAT_COUNTS,
+  DEFAULT_SEAT_COUNT,
+  DEFAULT_SETUP,
+  modeForSeats,
+  parseModePreset,
+  parseTimerPreset,
+  seatsForMode,
+  timeoutMsFor,
+} from '../shared/game-setup';
+import type { GameMode, GameSetup, RuntimeSetup, TimerPreset } from '../shared/game-setup';
+
+export {
+  ALLOWED_SEAT_COUNTS,
+  DEFAULT_SEAT_COUNT,
+  DEFAULT_SETUP,
+  modeForSeats,
+  parseModePreset,
+  parseTimerPreset,
+  presetForRuntime,
+  runtimeForSetup,
+  seatsForMode,
+  successorSeed,
+  timeoutMsFor,
+} from '../shared/game-setup';
+export type { GameMode, GameSetup, RuntimeSetup, TimerPreset } from '../shared/game-setup';
+
 /**
  * 开局设置与人类操作时限（phase44，纯逻辑，不碰 DOM）。
  *
@@ -6,21 +33,10 @@
  *
  * URL 约定见 `resolveLaunch`：普通根路径（没有旧运行时参数）进入设置；旧调试参数
  * `players/seed/seat/pace/debug`（以及 `?setup=1` 强制设置）保留快速直启能力。
+ *
+ * phase45：模式/时限/种子后继的映射已抽到 `src/shared/game-setup.ts`（服务端与旧 Web 同一份），
+ * 本文件保留 UI 文案与 URL 解析并再导出原符号。
  */
-
-export type GameMode = '1v1' | 'identity5';
-export type TimerPreset = 30 | 60 | 120 | 'unlimited';
-
-export interface GameSetup {
-  readonly mode: GameMode;
-  readonly timer: TimerPreset;
-}
-
-/** 实际交给会话的配置：人数 + 每次人类操作的超时毫秒数（0 = 不限时） */
-export interface RuntimeSetup {
-  readonly seats: number;
-  readonly timer: TimerPreset;
-}
 
 /** `resolveLaunch` 的结果：首屏是否停在设置，以及设置预选值/直启实际使用的配置 */
 export interface LaunchPlan extends RuntimeSetup {
@@ -28,13 +44,8 @@ export interface LaunchPlan extends RuntimeSetup {
   readonly preset: GameSetup;
 }
 
-export const DEFAULT_SETUP: GameSetup = Object.freeze({ mode: '1v1', timer: 30 });
-
 /** 旧版调试 URL 的运行时参数：出现任意一个即按显式 URL 直接开局（`setup=1` 可强制回到设置） */
 const LEGACY_PARAM_KEYS = ['players', 'seed', 'seat', 'pace', 'debug'] as const;
-/** 旧调试 URL 允许的座位数；产品设置页只暴露 2（1v1）与 5（身份局） */
-const ALLOWED_SEAT_COUNTS: readonly number[] = [2, 5, 6, 7, 8];
-const DEFAULT_SEAT_COUNT = 2;
 
 export const MODE_CHOICES: readonly { readonly value: GameMode; readonly label: string; readonly description: string }[] = [
   {
@@ -76,47 +87,6 @@ export const SETUP_NOTE =
   '计时只针对你的每次操作思考时间，不含电脑行动与动画；每次新的操作重新计满所选时长。超时按现有规则自动托管；选择「不限时」时不会自动操作。';
 
 export const UNLIMITED_LABEL = '不限时';
-
-export function seatsForMode(mode: GameMode): number {
-  return mode === 'identity5' ? 5 : 2;
-}
-
-/** 人数 → 设置页模式；旧调试的 6/7/8 人只用于直启，回到设置时按默认 1v1 展示 */
-export function modeForSeats(seats: number): GameMode {
-  return seats === 5 ? 'identity5' : '1v1';
-}
-
-export function runtimeForSetup(setup: GameSetup): RuntimeSetup {
-  return { seats: seatsForMode(setup.mode), timer: setup.timer };
-}
-
-export function presetForRuntime(runtime: RuntimeSetup): GameSetup {
-  return { mode: modeForSeats(runtime.seats), timer: runtime.timer };
-}
-
-/** 每次人类操作的超时毫秒数；0 表示不限时（HumanAgent 不启动超时定时器） */
-export function timeoutMsFor(timer: TimerPreset): number {
-  return timer === 'unlimited' ? 0 : timer * 1000;
-}
-
-export function parseModePreset(raw: string | null | undefined): GameMode | undefined {
-  return raw === '1v1' || raw === 'identity5' ? raw : undefined;
-}
-
-export function parseTimerPreset(raw: string | null | undefined): TimerPreset | undefined {
-  switch (raw) {
-    case '30':
-      return 30;
-    case '60':
-      return 60;
-    case '120':
-      return 120;
-    case 'unlimited':
-      return 'unlimited';
-    default:
-      return undefined;
-  }
-}
 
 /** 倒计时显示：按剩余毫秒向上取整到秒，夹在 0 以上（不提前显示 0） */
 export function formatCountdown(remainingMs: number): string {

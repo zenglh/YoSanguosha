@@ -1,0 +1,21 @@
+{
+  "v": 1,
+  "t": "prompt",
+  "seq": 18,
+  "requestId": "p9",
+  "prompt": {
+    "kind": "invoke-skill",
+    "seat": 0,
+    "skill": "bazhen",
+    "hint": {
+      "beneficiary": {
+        "kind": "seat",
+        "seat": 0
+      }
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

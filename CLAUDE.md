@@ -21,7 +21,7 @@
 ├─ NOTICE                 素材署名。素材许可见下
 ├─ index.html             唯一入口
 ├─ .claude/               项目级配置与 SOP 技能：settings.json、skills/{gg-plan,gg-apply}
-├─ openspec/              规范目录：changes/ 仅放 active 提案（2026-12-29 起为空）、changes/archive/ 已归档 change（42 个）、specs/ 主 spec（23 个 capability）
+├─ openspec/              规范目录：changes/ 仅放 active 提案（2026-12-30 phase45 归档后为空）、changes/archive/ 已归档 change（43 个，含 2026-12-30-phase45-authoritative-backend-foundation）、specs/ 主 spec（26 个 capability）
 ├─ docs/                  决策与依据。约定见 docs/README.md
 │   ├─ 里程碑清单.md      人看的里程碑总表（M1 的 22 个 change + M1.5/M2/M3 草案）。**非权威，agent 不用它**
 │   ├─ bug-log.md         缺陷记录（现象 → 根因 → 改法 → 状态），只追加不删
@@ -68,18 +68,25 @@
 │   │   ├─ settlement.ts    单目标结算 cardEffect（可被抵消的判定入口）
 │   │   └─ index.ts          公开入口。web 层与测试只从这里 import
 │   ├─ ai/                AI 实现（读引擎状态，不碰 DOM）
-│   ├─ web/               浏览器层：渲染、输入、HumanAgent、种子解析（seed.ts）、节拍表（pace.ts，快/慢档）、样式、五谷公共展示状态（grace.ts，phase42）、原位选牌纯状态（card-plans.ts，phase43：ViewAs 实体计划/意图/横幅/单牌即交）、开局设置与操作时限纯状态（setup.ts，phase44：1v1/5人模式映射、URL 启动计划、30/60/120/不限时解析与倒计时文案）
+│   ├─ web/               浏览器层（phase45 仍是产品入口、仍内嵌引擎，**未切换成远程客户端**）：渲染、输入、HumanAgent、种子解析（seed.ts）、节拍表（pace.ts，快/慢档）、样式、五谷公共展示状态（grace.ts，phase42）、原位选牌纯状态（card-plans.ts，phase43）、开局设置与操作时限纯状态（setup.ts，phase44）。phase45 起 `log.ts`/`names.ts` 只 re-export `src/shared`；`human-agent.ts` 的 fallback 委托 `shared/timeout-policy` 并再导出；`setup.ts`/`seed.ts` 委托 `shared/game-setup` 并再导出
+│   ├─ protocol/          协议 v1 纯 DTO/常量/错误码/手写守卫 `parseClientMessage`/`parseServerMessage`（`types.ts`、`guard.ts`、`index.ts`；零 engine/ai/web/server/shared/Node/DOM 依赖）
+│   ├─ shared/            纯领域共享策略（唯一一份）：`log.ts`、`names.ts`（原 web 实现移入，读 data JSON 与 engine 只读类型）、`timeout-policy.ts`（fallbackCardValue/forcedFallback/fallbackFor 11 类）、`game-setup.ts`（模式/人数/时限映射与 successorSeed）
+│   ├─ server/            Node 权威后端（phase45 实现交付，2026-12-30 独立审查签收并归档；旧 Web 仍内嵌引擎，产品未切换）：`session/{clock,channel,remote-human-agent,game-session,host}.ts`、`outbox.ts`、`projection/{viewer,events,hints}.ts`、`http/static.ts`、`transport/ws-adapter.ts`、`main.ts`。传输无关核心只认 OutboundPort/Clock/Scheduler；只有 ws-adapter/static 懂 ws/http
 │   └─ data/
 │       ├─ *.json         我们手写的权威数据（cards.json 108 张牌表、equips.json 装备元数据、
 │       │                  generals.json 51 将、skills.json 技能名与描述）。入 git
 │       └─ generated/     从参照仓库抽取的生成物。**不入 git**，可随时重建
-├─ tests/                 单测 + 固定种子集成测 + 自对弈冒烟
-└─ tmp/                   临时产出（探针脚本、审查中间物、一次性核对工具）。**不入 git**，可随时删
+├─ tests/                 单测 + 固定种子集成测 + 自对弈冒烟；phase45 新增 `tests/protocol/`、`tests/shared/`、`tests/server/`（`tests/server/support/` 为 fake clock、内存 transport、协议 bot、直驱回放、WS 传输夹具）
+├─ protocol/fixtures/v1/  协议 v1 语言无关 JSON 夹具（合法客户端/服务端帧、11 类 prompt、11 类 answer、非法清单 `invalid-client.json`/`invalid-server.json`）
+├─ tsconfig.server.json   Node 专用类型检查（ES2022 lib、types node、无 DOM；含 server/protocol/shared/engine/ai 与 tests/protocol、tests/server）
+├─ pnpm-workspace.yaml   仅 `allowBuilds: esbuild: true`（pnpm 11 项目级允许 esbuild 安装脚本；未改全局配置）
+├─ dist-server/           `pnpm build:server` 产物 `server.mjs`（ignored，可重建）
+└─ tmp/                   临时产出（探针脚本、审查中间物、一次性核对工具）。**不入 git**，可随时删；phase45 交付证据在 `tmp/phase45-backend/`、独立审查在 `tmp/review-phase45/`、文档收尾在 `tmp/docs-cleanup-phase45/`
 ```
 
 ## 硬约束
 
-1. **引擎零浏览器 API。** `src/engine/**` 与 `src/ai/**` 禁止 import `src/web/**`，禁止引用 `window`/`document`/`fetch`/`Image`/`Audio`/`localStorage`/`navigator`，禁止 `Math.random`。由 `eslint.config.js` 强制。
+1. **引擎零浏览器 API。** `src/engine/**` 与 `src/ai/**` 禁止 import `src/web/**`，禁止引用 `window`/`document`/`fetch`/`Image`/`Audio`/`localStorage`/`navigator`，禁止 `Math.random`。由 `eslint.config.js` 强制。phase45 起同一配置另强制：`src/protocol/**` 只依赖自身与 ES 标准库（禁 engine/ai/web/server/shared/Node/DOM/定时器/随机）；`src/shared/**` 只允许自身、engine 只读、data JSON（禁 web/server/protocol/ai/Node/timer/crypto/随机）；`src/server/**` 禁 `src/web/**`、DOM globals、`Math.random`（随机走 `node:crypto` 或 `room.rng`）；`src/engine/**`+`src/ai/**` 另禁 server/protocol/shared 与 Node 内置模块。`src/web` 对 engine/ai 的禁令与 Web bundle 纯度检查留到 phase46。
    - 原因：引擎将来可能原样搬到 Node 做联机服务端。任何一处 DOM 依赖都会让搬运变成重写。
 2. **随机数只能走 `room.rng`。** 洗牌、判定、随机选将、AI 随机决策全走它。同一个种子必须复现同一局，否则 AI 自对弈测试与 bug 复现都失效。
 3. **所有询问都是 `Promise`。** 引擎不阻塞、不轮询、不用回调。人类与 AI 都通过 `Agent` 接口应答，Room 不区分人机。
@@ -90,7 +97,7 @@
 - OpenSpec change 一律命名为 **`phaseNN-<kebab-描述>`**，NN 为两位序号（`phase01`、`phase02`……`phase22`），序号即 `docs/decisions/20261012-M1变更切分与依赖顺序.md` 里的实施序号。例：`phase01-add-standard-108-deck`。这样 `openspec list` 一屏就能看出实施顺序。
   - **唯一破例形式**：某个 change 在规划期被判定过大时，可拆成 `phaseNN-<前半>` 与 `phaseNNb-<后半>`。**拆之前先改切分决策档**，并在那里写清拆分理由与新的依赖行。不允许出现 `phase14a`/`phase14c` 这类多于一个后缀的形式。
   - **`phaseNNb` 眼下没有在用的例子**：唯一用过的一次（`phase14b`）已于 2026-10-16 改回独立序号 **`21`**——因为它实际排在最后（`20` 之后），而「序号即实施序号」是这条约定存在的理由。改名经过见 `docs/decisions/20261012-M1变更切分与依赖顺序.md` 的「追加：`14b` 更名为 `21`」。**破例形式本身保留**，只是别把它当成默认做法。
-- **真实编号固定、空号永不复用（2026-12-29 校正）**：真实 change 编号 `phase01`–`phase35`、`phase38`–`phase44` 共 **42 个**（全部已归档）保持稳定；**编号 36、37 是空号，从未分配，永不复用、也不得当作审查轮别名**。新 change 从 **`phase45`** 起顺延。
+- **真实编号固定、空号永不复用（2026-12-29 校正；2026-12-30 phase45 归档后补记）**：真实 change 编号 `phase01`–`phase35`、`phase38`–`phase45` 共 **43 个**（全部已归档）保持稳定；**编号 36、37 是空号，从未分配，永不复用、也不得当作审查轮别名**。`phase45`（`openspec/changes/archive/2026-12-30-phase45-authoritative-backend-foundation/`）是真实 change，已独立审查签收并归档；下一新 change 从 **`phase46`** 起顺延。
 - **只有真 change 才能用 phaseNN**：仅 `openspec/changes/<phaseNN-name>/`（active）或 `openspec/changes/archive/YYYY-MM-DD-<phaseNN-name>/`（归档）算 phaseNN。审查轮、定向复核轮、修复轮、finding/建议编号一律用不含 `phase` 的稳定标识。现行两组：终审轮 **`R-final-b6b7`**（批次6/7/8 最终复验/核销，证据 `tmp/review-final-b6b7/`）；观星GX定向复核轮 **`R-gx-guanxing`**（证据 `tmp/review-gx-guanxing/`）。finding `GX-R1-01`、建议 `GX-R2-S1`；观星分配测试 `tests/batch8-guanxing-allocation.test.ts`。ignored 历史审查报告正文旧自称不改；tracked 文档/规范/注释已统一新名。
 - 卡牌 `objectName`、技能名、武将名一律沿用参照仓库的 key（拼音小写，如 `slash`/`jianxiong`/`caocao`）。**不要自创**，否则素材与文本映射断裂。
 - 素材路径用参照仓库的命名。放进 `public/` 后：文件是 `public/assets/image/card/<objectName>.png`，URL 是 `/assets/image/card/<objectName>.png`；武将卡面 `…/image/general/<pinyin>.jpg`（由 `image/generals/card/<pinyin>.jpg` 拷来）；技能语音 `…/audio/skill/<skill><n>.ogg`。拷贝脚本只复制，不做任何图像处理（见下「素材许可」）。
@@ -131,10 +138,15 @@
 pnpm dev        # 开发服务器
 pnpm build      # 类型检查 + 生产构建
 pnpm test       # 单测与集成测（vitest run）
-pnpm lint       # ESLint，含引擎边界规则
+pnpm lint       # ESLint，含引擎边界规则 + phase45 protocol/shared/server/engine/ai 边界（`no-restricted-imports/globals/syntax` 真实生效）
+pnpm build:server # phase45：`tsc --noEmit -p tsconfig.server.json`（无 DOM Node 类型检查）+ esbuild 打包 `src/server/main.ts` → `dist-server/server.mjs`（ESM、node24、ws external、带 sourcemap）
+pnpm test:server  # phase45：只跑新增 `tests/protocol tests/shared tests/server`（`pnpm test` 仍自动包含全部 tests/**/*.test.ts）
+node dist-server/server.mjs --port 0 [--static <fixture>]  # phase45 手工黑盒：stdout 只写一行 ready JSON 握手（port/origin/token），诊断走 stderr；**不是产品入口**，不默认指向 `dist/`，无 `pnpm start`
 ```
 
-改完代码必须跑 `pnpm lint && pnpm test`，不要只改不验。
+改完代码必须跑 `pnpm lint && pnpm test`，不要只改不验。phase45 起服务端改动还须跑 `pnpm build:server`（含 server 专用 tsc）；主 spec 校验用 `pnpm exec openspec validate protocol/wire-v1 --strict`、`server/session-authority`、`server/node-host`（或 `openspec validate --all`）。已归档的 phase45 不再是 `openspec validate <change-name>` 的合法目标。
+
+**phase45 交付事实（2026-12-30：实现交付，独立审查签收，已归档）**：权威后端基础已落盘并可独立运行——`pnpm install`/`lint`/`test`（113 files / 1713 tests，含旧 104 文件 1604 例零断言改动全过）/`build`（旧 Web 产物仍出 `dist/`、仍内嵌引擎）/`build:server`/归档前 `openspec validate --strict` 均 exit 0；`node dist-server/server.mjs --port 0 --static <fixture>` 用真实 Node 24 WebSocket 客户端打完 1v1 seed=42。固定种子真实 1v1/5 人局经协议完整终局并与进程内直驱真实引擎的胜方/全员身份/最终 ViewerState/完整日志逐项一致；11 类 prompt 均在真实引擎固定种子局出现。**独立对抗审查报告 `tmp/review-phase45/report.md`（2026-12-30）结论可签收，未发现阻断/重要/一般功能或安全缺陷，无需退修；非阻断建议保留未修**（hints 未知技能上下文、真实慢 socket 未压测、`trySend` 非 OPEN 返回 true 语义、`handleRestart` 极端 TTL，详见决策档「后续phase46注意」）。官方 CLI 已于 2026-12-30 归档至 `openspec/changes/archive/2026-12-30-phase45-authoritative-backend-foundation/`，主 spec 新增 `protocol/wire-v1`、`server/session-authority`、`server/node-host`（合计 24 Requirements / 51 Scenarios）；归档后 `openspec list` active 0、`openspec list --archived` 43 个、`openspec validate --all` 26 specs passed（旧 `--all --strict` 的 3 个失败项为既有 warning，非本批引入）；收尾记录 `tmp/docs-cleanup-phase45/report.md`。**旧 Web 仍内嵌引擎且仍是产品入口，未切换成远程客户端；未实现 Web→远程客户端/删除内嵌路径/lint Web 禁令/`pnpm start`/dev 代理（phase46 待另立 change）；未续玩/Godot/stdio；未 owner 人工验收。** 依赖仅新增运行时 `ws` 与开发 `esbuild`/`@types/node`/`@types/ws`；命令输出与偏差记录见 `tmp/phase45-backend/report.md` 与 `docs/decisions/20261230-权威后端与多客户端架构.md`。
 
 ## 工作流
 
@@ -154,7 +166,7 @@ pnpm lint       # ESLint，含引擎边界规则
 ## 清理规则
 
 - `tmp/` 是临时产出，可随时整个删掉。探针脚本、审查中间物、一次性核对工具都放这里，**不要写到项目外**（桌面等）。
-- `public/assets/`、`src/data/generated/` 是生成物，可随时删掉重建（跑对应脚本）。
+- `public/assets/`、`src/data/generated/` 是生成物，可随时删掉重建（跑对应脚本）。`dist-server/` 是 `pnpm build:server` 产物（ignored，可重建）。
 - `src/data/*.json` 是手写的权威数据，**不可删**。
 - `docs/prototype/assets/` 是原型用的素材副本，可随时删；重建方式见 `docs/prototype/README.md`（无脚本，按文档里的源目录再拷一次）。
 - 技能模板化后若某技能只剩骨架代码，删掉骨架，不要留「将来可能用」的死代码。
@@ -172,9 +184,9 @@ pnpm lint       # ESLint，含引擎边界规则
 | M2 | 当前将池 **51 将**（身份经典标准 25 + 风火林山 26）的剩余技能实装 + 三档 AI | 进行中（技能实装已到批次8）；截至 2026-12-29 批次8交付后 `skills.json` **85 条（7 主公技 + 78 一般 key）**、generals 一般技能引用 79 次（`mashu` 复用）、**51/51 将全部绑定一般 skills、0 白板**、7 将设 lordSkill（曹操/曹丕/刘备/刘禅/孙权/袁绍/张角；规则归 `skills/lord`）。批8新增周泰不屈、诸葛亮观星、徐晃断粮、庞统连环、卧龙火计并补全绑定；标准 `cards.json` 仍108张，虚拟军争牌仅三条元数据不入牌堆。审查状态：**张飞、批1/2a/2b、批3-r2、批4-r4、批5-r2、批6-r2、批次7、批次8-r2 正式过审共86条（审查口径，原81+批次8新增5）**；批次7经R-final-b6b7最终复审核销正式通过；批次8-r2经R-gx-guanxing GX定向复核正式通过，GX-01/GX-02/GX-03与GX-R1-01关闭；DL-03断粮AI残余R1一般已记录并由owner接受为简单AI身份边界、非阻断保留，不称完全关闭。全部实际 change 已于 2026-12-29 归档（phase25–phase35 等，含张飞与批次1–8）；人工验收项未单独记录者保留未勾，不宣称已人工验收。三档 AI 待后续；路线与状态见 `docs/decisions/20261229-M2技能补齐总览.md`；数据/主 spec 为事实源。 |
 | M3 | 音效、台词、动画、回放、脚本固化 | 未开始 |
 
-M1 已切成 **22 个 OpenSpec change**（每个可独立验收；原 20 个，`14` 拆出的那一半 2026-10-16 从 `14b` 改编号为 `21`；`22` 为 2026-10-18 追加的 UI 修订）。**序号↔change 名的路由索引与依赖链见 `docs/decisions/20261012-M1变更切分与依赖顺序.md`；每个 change 的范围与验收权威位置：active 为 `openspec/changes/<name>/`（2026-12-29 起为空），归档后为 `openspec/changes/archive/YYYY-MM-DD-<name>/`**。仓库外另有一份阶段性草案 `C:\Users\Administrator\.claude\plans\cheerful-strolling-galaxy.md`——它非权威、随 change 建立逐步作废，不要拿它当清单来源。
+M1 已切成 **22 个 OpenSpec change**（每个可独立验收；原 20 个，`14` 拆出的那一半 2026-10-16 从 `14b` 改编号为 `21`；`22` 为 2026-10-18 追加的 UI 修订）。**序号↔change 名的路由索引与依赖链见 `docs/decisions/20261012-M1变更切分与依赖顺序.md`；每个 change 的范围与验收权威位置：active 为 `openspec/changes/<name>/`（当前为空），归档后为 `openspec/changes/archive/YYYY-MM-DD-<name>/`**。仓库外另有一份阶段性草案 `C:\Users\Administrator\.claude\plans\cheerful-strolling-galaxy.md`——它非权威、随 change 建立逐步作废，不要拿它当清单来源。
 
-**归档现状（2026-12-29 全量归档后）**：实际独立 change 共 **42 个**（编号 phase01–phase35、phase38–phase44；36、37 为空号），**42/42 全部位于 `openspec/changes/archive/`**：18 个旧归档（phase01–phase17 于 2026-10-14/15、phase22 于 2026-10-21）+ **24 个于 2026-12-29 归档**（phase18–phase21、phase23–phase35、phase38–phase44）；`openspec list` active 为 0。主 spec `openspec/specs/` 共 **23 个 capability**：`ai/agent`、`app/one-vs-one`、`app/session`、`app/session-seed`、`cards/basic`、`cards/tricks`、`deck/standard-108`、`engine/{card-moves,card-system,card-usage-history,damage-and-death,distance,equipment,judge,settlement-interrupt,turn-flow}`、`rules/{general-selection,identity-mode}`、`skills/{general,lord}`、`ui/{play-log,table,table-feedback}`。归档时 phase18–20/23/24/38/39 的 ADDED 需求由官方工具补入主 spec；phase23 的 `rules/identity-mode` 与新 capability 最小同步，`skills/lord` 两条按批次7后现状合并（保留 1v1 敌方 AI 拒绝与界面提示，不倒退批次7边界与公开日志口径）；其余已同步的 change 用 `--skip-specs` 归档；phase40 为纯 Web 无 delta，按其 `.openspec.yaml` 的 `skip_specs: true` 归档。**人工验收/浏览器补录等历史未勾项一律保留未勾，不宣称 owner 已逐项人工验收。**
+**归档现状（2026-12-30 phase45 归档后）**：实际独立 change 共 **43 个**（编号 phase01–phase35、phase38–phase45；36、37 为空号），**43/43 全部位于 `openspec/changes/archive/`**。其中 42 个为 2026-12-29 前归档：18 个旧归档（phase01–phase17 于 2026-10-14/15、phase22 于 2026-10-21）+ **24 个于 2026-12-29 归档**（phase18–phase21、phase23–phase35、phase38–phase44）；**第 43 个 `2026-12-30-phase45-authoritative-backend-foundation` 于 2026-12-30 由官方 CLI 归档**（独立审查 `tmp/review-phase45/report.md` 签收；主 spec 由 delta 新增三个 capability，`+24 Requirements / 51 Scenarios`，`0 modified / 0 removed`；归档后主 spec 仅补三份 Purpose 概述，Requirement/Scenario 正文与 delta 逐字一致；收尾记录 `tmp/docs-cleanup-phase45/report.md`）。`openspec list` active 为 0。主 spec `openspec/specs/` 共 **26 个 capability**：原 23 个 `ai/agent`、`app/one-vs-one`、`app/session`、`app/session-seed`、`cards/basic`、`cards/tricks`、`deck/standard-108`、`engine/{card-moves,card-system,card-usage-history,damage-and-death,distance,equipment,judge,settlement-interrupt,turn-flow}`、`rules/{general-selection,identity-mode}`、`skills/{general,lord}`、`ui/{play-log,table,table-feedback}` + 新增 `protocol/wire-v1`、`server/session-authority`、`server/node-host`（phase45 三份均无 validation warning，单独 `--strict` 均 valid）。归档时 phase18–20/23/24/38/39 的 ADDED 需求由官方工具补入主 spec；phase23 的 `rules/identity-mode` 与新 capability 最小同步，`skills/lord` 两条按批次7后现状合并（保留 1v1 敌方 AI 拒绝与界面提示，不倒退批次7边界与公开日志口径）；其余已同步的 change 用 `--skip-specs` 归档；phase40 为纯 Web 无 delta，按其 `.openspec.yaml` 的 `skip_specs: true` 归档。**人工验收/浏览器补录等历史未勾项一律保留未勾，phase45 亦未 owner 人工验收，不宣称 owner 已逐项人工验收。**
 
 **收官与数据纠错时定下的偏离与口径更正**（与参照仓库不一致、或与本文档其它处不一致的地方）：
 - `docs/decisions/20261014-phase08-10实施中的偏离与口径更正.md`（伤害/濒死/基本牌那批）
@@ -196,6 +208,7 @@ M1 已切成 **22 个 OpenSpec change**（每个可独立验收；原 20 个，`
 - `docs/decisions/20261229-M2技能批次6-拼点伤害转移与进阶主动技.md` 与 `openspec/changes/archive/2026-12-29-phase33-add-batch6-skills/`（批6 11条，**批次6-r2 正式通过**；B1/B2/B4/W修复与B3三项一般AI、好施finished均由R-final-b6b7核销关闭；仅无双求闪第1/2张横幅等未做非阻断残留见决策档）
 - `docs/decisions/20261229-M2技能批次7-主公技翻面额外回合与觉醒限定.md` 与 `openspec/changes/archive/2026-12-29-phase34-add-batch7-lord-flip-extraturn-skills/`（批7 11条：**批次7已正式通过/已过审**；G1-03成本时点保留原子取消为刻意偏离Chibi项目决策B留档）
 - `docs/decisions/20261229-M2技能批次8-不屈观星断粮连环火计.md` 与 `openspec/changes/archive/2026-12-29-phase35-add-batch8-final-five-skills/`（批8 5条：周泰不屈/诸葛亮观星/徐晃断粮/庞统连环/卧龙火计；数据85/7主+78一般/79引用/51全绑定0白板；批次8-r2经R-gx-guanxing GX定向复核正式通过/已过审，GX-01/GX-02/GX-03与GX-R1-01关闭；DL-03断粮AI残余R1一般记录并由owner接受为简单AI身份边界、非阻断保留，不称完全关闭）
+- `docs/decisions/20261230-权威后端与多客户端架构.md` 与 `openspec/changes/archive/2026-12-30-phase45-authoritative-backend-foundation/`（2026-12-30：owner 批准独立 Node 权威后端 + 多客户端方向；phase45 实现交付、**独立审查于 2026-12-30 签收** `tmp/review-phase45/report.md`（可签收，无阻断/重要/一般功能或安全缺陷，无需退修；非阻断边界与建议保留未修）、**已于 2026-12-30 由官方 CLI 归档**并同步主 spec 三 capability（`+24 Requirements / 51 Scenarios`）；旧 Web 仍内嵌引擎且仍是产品入口、产品未切换、phase46 待另立 change、未 owner 人工验收。新增 `src/protocol`（v1 手写守卫+`protocol/fixtures/v1/` 43 个 JSON）、`src/shared`（`log/names` 由 web 移入并留 re-export；`timeout-policy`、`game-setup` 单一来源）、`src/server`（`SessionHost/GameSession/RemoteHumanAgent/OutboxPresenter/ConnectionChannel`、`projectViewer/events/hints`、loopback `ws-adapter` + `http/static`、`main.ts` CLI）；依赖仅 `ws`+dev `esbuild/@types/node/@types/ws`；`pnpm build:server` 出 ignored `dist-server/server.mjs`，`pnpm test:server`。旧 Web 入口/`pnpm dev/build/test/lint` 产品行为未切换（`src/web/main.ts` 仅 `countdownTicker` 类型标注因 `@types/node` 调整）；规则/技能/AI/牌表/随机流零改动。验证：113 files/1713 tests（旧 104/1604 零改 + 新 9/109）、lint/build/build:server/openspec --strict 全绿；真实 1v1/5p 完整局、11 类 prompt 真实出现、Golden 8 例、逐 viewer/逐 wire 隐私扫描、真实 loopback WS/HTTP 黑盒、CLI bundle 1v1 全通过；独立审查独立复跑全部门禁与真实 CLI WS 整局 smoke 通过；归档后收尾见 `tmp/docs-cleanup-phase45/report.md`）
 - `docs/decisions/20261229-M2技能补齐总览.md`（批次路线、数据事实、审查状态与 D7 口径的稳定入口）
 - `docs/decisions/20261229-牌桌节拍与过程反馈.md` 与 `openspec/changes/archive/2026-12-29-phase38-polish-play-table-pacing/`（1v1 UX：节拍只挂 6 类通知导致同帧并发、牌静态替换无过程反馈；集中 `src/web/pace.ts` HOLD_MS 慢/快档、`#btnPace` 与 `?pace=`/`localStorage`、入场/描线/判定/受击叠层/回血飘字/中央字幕两行截断；引擎零改动；默认慢档 82.2s、快档 60.45s vs 原 49.5s）
 - `docs/decisions/20261229-Web端终局重开选将悬停牌桌分区与手牌花色.md` 与 `openspec/changes/archive/2026-12-29-phase41-web-restart-select-tooltip-hand-suit/`（phase41；含 r1 审查返修：`seed.ts` 显式后继/默认新随机、`session-gate.ts` 代号闸门、`HumanAgent.dispose`、`Table.mount` 重入安全与 `#btnRestart` 真实按钮、`info.ts generalCandidateTooltip` 51 将全技能+7 主公技、`tooltip.ts placeAnchored` 牌桌内夹取、`#app > #stage + aside.log#logPanel` 独立分区、`names.ts cardFaceMark` 实体手牌花色点数角标；引擎/数据/AI 零改动；真实浏览器证据 `tmp/ui-restart-tooltip/`、r1 `tmp/ui-restart-tooltip-fix/`、r3 `tmp/ui-restart-tooltip-fix-r3/`；r3 独立复核签收 `tmp/review-phase41-r3/report.md`；change 2026-12-29 已归档，owner 人工验收未单独记录）

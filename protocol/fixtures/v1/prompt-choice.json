@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "t": "prompt",
+  "seq": 15,
+  "requestId": "p6",
+  "prompt": {
+    "kind": "choice",
+    "seat": 1,
+    "skill": "yinghun",
+    "choices": [
+      "dxt1",
+      "d1tx"
+    ],
+    "hint": {
+      "target": {
+        "kind": "seat",
+        "seat": 0
+      },
+      "x": 2
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

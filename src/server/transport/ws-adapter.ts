@@ -1,0 +1,295 @@
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+import { handleStaticRequest, resolveStaticRoot } from '../http/static';
+import type { StaticRoot } from '../http/static';
+import type { OutboundPort } from '../session/channel';
+import { CloseCode } from '../session/channel';
+import type { Clock, Scheduler } from '../session/clock';
+import { SessionHost } from '../session/host';
+
+/**
+ * 极薄 loopback HTTP/WS 承载（phase45）：唯一懂 `ws` / `node:http` 的文件。
+ * 只绑 `127.0.0.1`、默认端口 0；随机令牌只在 `hello.token` 提交；Host/Origin 精确白名单；
+ * `maxPayload=65536`、只文本帧。静态托管仅测试夹具/显式 CLI `--static`，不默认指向仓库 dist。
+ */
+
+export interface LoopbackServerOptions {
+  readonly port?: number;
+  readonly staticRoot?: string;
+  /** 额外允许的精确 Origin（不含通配符）；规范 origin `http://127.0.0.1:<port>` 始终允许 */
+  readonly allowedOrigins?: readonly string[];
+  readonly serverVersion?: string;
+  readonly maxSessions?: number;
+  readonly helloTimeoutMs?: number;
+  readonly idleTimeoutMs?: number;
+  readonly finishedTimeoutMs?: number;
+  readonly maxOutboxFrames?: number;
+  readonly maxOutboxBytes?: number;
+  readonly maxInboundBytes?: number;
+  readonly randomSeed?: () => number;
+  readonly clock?: Clock;
+  readonly scheduler?: Scheduler;
+  readonly logError?: (message: string) => void;
+  /** ws 传输层未写回字节高水位（超出后让 channel 排队，默认 1 MiB） */
+  readonly maxTransportBufferedBytes?: number;
+}
+
+export interface LoopbackServer {
+  readonly port: number;
+  readonly origin: string;
+  readonly token: string;
+  readonly host: SessionHost;
+  readonly staticRoot: string | null;
+  close(): Promise<void>;
+}
+
+function rejectUpgrade(socket: import('node:stream').Duplex, status: number, text: string): void {
+  try {
+    socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  } catch {
+    // 已断开
+  }
+  socket.destroy();
+}
+
+function headerString(value: string | string[] | undefined): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+export async function startLoopbackServer(options: LoopbackServerOptions = {}): Promise<LoopbackServer> {
+  for (const origin of options.allowedOrigins ?? []) {
+    if (origin.includes('*')) throw new Error('allowedOrigins must be exact origins (no wildcard)');
+  }
+  const token = randomBytes(32).toString('base64url');
+  const host = new SessionHost({
+    token,
+    ...(options.serverVersion !== undefined ? { serverVersion: options.serverVersion } : {}),
+    ...(options.maxSessions !== undefined ? { maxSessions: options.maxSessions } : {}),
+    ...(options.helloTimeoutMs !== undefined ? { helloTimeoutMs: options.helloTimeoutMs } : {}),
+    ...(options.idleTimeoutMs !== undefined ? { idleTimeoutMs: options.idleTimeoutMs } : {}),
+    ...(options.finishedTimeoutMs !== undefined ? { finishedTimeoutMs: options.finishedTimeoutMs } : {}),
+    ...(options.maxOutboxFrames !== undefined ? { maxOutboxFrames: options.maxOutboxFrames } : {}),
+    ...(options.maxOutboxBytes !== undefined ? { maxOutboxBytes: options.maxOutboxBytes } : {}),
+    ...(options.maxInboundBytes !== undefined ? { maxInboundBytes: options.maxInboundBytes } : {}),
+    ...(options.randomSeed !== undefined ? { randomSeed: options.randomSeed } : {}),
+    ...(options.clock !== undefined ? { clock: options.clock } : {}),
+    ...(options.scheduler !== undefined ? { scheduler: options.scheduler } : {}),
+    ...(options.logError !== undefined ? { logError: options.logError } : {}),
+  });
+  const staticRoot: StaticRoot = resolveStaticRoot(options.staticRoot);
+  const highWater = options.maxTransportBufferedBytes ?? 1024 * 1024;
+
+  let allowedOrigins = new Set<string>();
+  let allowedHosts = new Set<string>();
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 65536, perMessageDeflate: false });
+  wss.on('error', () => {
+    // 单个坏连接/选项错误不拖垮进程；连接级错误在 ws.on('error') 吞掉
+  });
+
+  const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    void handleHttp(req, res);
+  });
+
+  async function handleHttp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const hostHeader = headerString(req.headers.host);
+    if (!hostHeader || !allowedHosts.has(hostHeader)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('Forbidden');
+      return;
+    }
+    const rawUrl = req.url ?? '/';
+    const q = rawUrl.indexOf('?');
+    const pathname = q >= 0 ? rawUrl.slice(0, q) : rawUrl;
+    const method = req.method ?? '';
+    if (pathname === '/healthz') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('Method Not Allowed');
+        return;
+      }
+      const body = Buffer.from(JSON.stringify({ status: 'ok', protocol: 1, version: options.serverVersion ?? '0.1.0' }), 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': String(body.length),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end(method === 'HEAD' ? undefined : body);
+      return;
+    }
+    if (pathname === '/ws') {
+      res.writeHead(426, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('Upgrade Required');
+      return;
+    }
+    if (method === 'GET' || method === 'HEAD') {
+      await handleStaticRequest(staticRoot, req, res);
+      return;
+    }
+    res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('Method Not Allowed');
+  }
+
+  server.on('upgrade', (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
+    const hostHeader = headerString(req.headers.host);
+    if (!hostHeader || !allowedHosts.has(hostHeader)) {
+      rejectUpgrade(socket, 403, 'Forbidden');
+      return;
+    }
+    const rawUrl = req.url ?? '';
+    if (rawUrl !== '/ws') {
+      rejectUpgrade(socket, 404, 'Not Found');
+      return;
+    }
+    const originHeader = req.headers.origin;
+    if (originHeader !== undefined) {
+      if (typeof originHeader !== 'string' || !allowedOrigins.has(originHeader)) {
+        rejectUpgrade(socket, 403, 'Forbidden');
+        return;
+      }
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  });
+
+  wss.on('connection', (ws: WebSocket) => {
+    let channelRef: import('../session/channel').ConnectionChannel | null = null;
+    let outstanding = 0;
+    const port: OutboundPort = {
+      trySend(text: string): boolean {
+        if (ws.readyState !== WebSocket.OPEN) return true;
+        const bytes = Buffer.byteLength(text, 'utf8');
+        if (outstanding > 0 && outstanding + bytes > highWater) return false;
+        outstanding += bytes;
+        let doneCalled = false;
+        const done = (): void => {
+          if (doneCalled) return;
+          doneCalled = true;
+          outstanding -= bytes;
+          channelRef?.flush();
+        };
+        try {
+          ws.send(text, () => done());
+        } catch {
+          done();
+          return true;
+        }
+        return true;
+      },
+      close(code: number, reason: string): void {
+        try {
+          if (ws.readyState === WebSocket.OPEN) ws.close(code, reason);
+          else ws.terminate();
+        } catch {
+          try {
+            ws.terminate();
+          } catch {
+            // 已断开
+          }
+        }
+      },
+    };
+    const handle = host.accept(port);
+    channelRef = handle.channel;
+    ws.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
+      if (isBinary) {
+        handle.channel.sendControlFinal({ v: 1, t: 'error', code: 'INVALID_MESSAGE', message: 'binary frames are not supported' });
+        handle.channel.closeTransport(CloseCode.unsupportedData, 'binary-frame');
+        return;
+      }
+      const text =
+        typeof data === 'string'
+          ? data
+          : Buffer.isBuffer(data)
+            ? data.toString('utf8')
+            : Buffer.from(data as ArrayBuffer).toString('utf8');
+      handle.receive(text);
+    });
+    ws.on('close', () => {
+      handle.close();
+    });
+    ws.on('error', () => {
+      handle.close();
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error): void => reject(error);
+    server.once('error', onError);
+    server.listen(options.port ?? 0, '127.0.0.1', () => {
+      server.off('error', onError);
+      resolve();
+    });
+  });
+  const address = server.address();
+  if (typeof address !== 'object' || address === null) {
+    server.close();
+    throw new Error('loopback server did not report an address');
+  }
+  const port = address.port;
+  const canonicalOrigin = `http://127.0.0.1:${port}`;
+  allowedOrigins = new Set<string>([canonicalOrigin, ...(options.allowedOrigins ?? [])]);
+  allowedHosts = new Set<string>([`127.0.0.1:${port}`]);
+  for (const origin of allowedOrigins) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.host) allowedHosts.add(parsed.host);
+    } catch {
+      // 非法 origin 字符串：保留在允许集里也不会匹配任何合法 Origin 头之外的值
+    }
+  }
+
+  let closing: Promise<void> | null = null;
+  const close = (): Promise<void> => {
+    if (closing) return closing;
+    closing = new Promise<void>((resolve) => {
+      host.shutdown();
+      for (const client of wss.clients) {
+        try {
+          if (client.readyState === WebSocket.OPEN) client.close(CloseCode.normal, 'server-shutdown');
+          else client.terminate();
+        } catch {
+          // 已断开
+        }
+      }
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      try {
+        wss.close();
+      } catch {
+        // 忽略
+      }
+      server.close(() => finish());
+      const force = setTimeout(() => {
+        for (const client of wss.clients) {
+          try {
+            client.terminate();
+          } catch {
+            // 已断开
+          }
+        }
+        const maybe = server as Server & { closeAllConnections?: () => void };
+        maybe.closeAllConnections?.();
+      }, 40);
+      force.unref?.();
+    });
+    return closing;
+  };
+
+  return {
+    port,
+    origin: canonicalOrigin,
+    token,
+    host,
+    staticRoot: staticRoot.real,
+    close,
+  };
+}

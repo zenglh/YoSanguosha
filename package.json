@@ -10,16 +10,24 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "build:server": "tsc --noEmit -p tsconfig.server.json && esbuild src/server/main.ts --bundle --platform=node --format=esm --target=node24 --external:ws --outfile=dist-server/server.mjs --sourcemap --log-level=warning",
+    "test:server": "vitest run tests/protocol tests/shared tests/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@fission-ai/openspec": "^2.2.0",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "eslint": "^10.12.0",
     "globals": "^17.13.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.71.1",
     "vite": "^8.3.4",
     "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   }
 }
