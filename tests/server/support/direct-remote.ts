@@ -79,7 +79,7 @@ export class DirectRemoteHarness {
 
   /** 推进展示 seq（模拟前序事件/日志），返回分配的 seq */
   emit(text = '前序展示'): number {
-    const payload: DisplayPayload = { v: 2, t: 'log', entries: [{ kind: 'info', text }] };
+    const payload: DisplayPayload = { v: 3, t: 'log', entries: [{ kind: 'info', text }] };
     return this.channel.pushDisplay(payload);
   }
 

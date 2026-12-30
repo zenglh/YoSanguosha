@@ -1,0 +1,12 @@
+{
+  "v": 3,
+  "t": "answer",
+  "requestId": "p9",
+  "answer": {
+    "kind": "use",
+    "optionId": "c0",
+    "targetSeats": [
+      1
+    ]
+  }
+}

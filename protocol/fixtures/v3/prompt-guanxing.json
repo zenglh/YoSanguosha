@@ -1,0 +1,54 @@
+{
+  "v": 3,
+  "t": "prompt",
+  "seq": 20,
+  "requestId": "p11",
+  "prompt": {
+    "kind": "guanxing",
+    "seat": 0,
+    "cards": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c2",
+        "card": {
+          "id": 3,
+          "objectName": "peach",
+          "suit": "heart",
+          "number": 3,
+          "type": "basic"
+        }
+      }
+    ],
+    "reason": "guanxing",
+    "view": {
+      "banner": {
+        "text": "【观星】：请安排观看的 3 张牌——逐张选择置于牌堆顶或牌堆底并调整顺序（顶部第一张最先摸到），点确定提交；点取消则保持原顺序全部置顶",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "unlimited"
+  }
+}

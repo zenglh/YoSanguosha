@@ -32,7 +32,7 @@ describe('web client store · hello / started / wire 水位', () => {
     const s1 = hello(s0);
     expect(s1.connection.phase).toBe('lobby');
     expect(s1.connection.hello).toEqual({
-      protocol: 2,
+      protocol: 3,
       serverVersion: 'sanguosha-server/0.1.0',
       connectionId: 'c1',
       resumable: false,
@@ -219,7 +219,7 @@ describe('web client store · 同连接 restart / 新 epoch / 断开', () => {
     s = deliver(s, withSeq(parseServerFixture('log.json', 'log'), 4));
     s = deliver(s, { ...withSeq(parseServerFixture('log.json', 'log'), 5), entries: [{ kind: 'info', text: '旧局日志' }] });
     s = deliver(s, withSeq(parseServerFixture('promptClosed.json', 'promptClosed'), 6), s.connection.epoch); // mismatch p3? active p1 so active stays; use gameOver clears
-    s = deliver(s, { v: 2, t: 'gameOver', seq: 7, outcome: parseServerFixture('gameOver.json', 'gameOver').outcome });
+    s = deliver(s, { v: 3, t: 'gameOver', seq: 7, outcome: parseServerFixture('gameOver.json', 'gameOver').outcome });
     s = reduceClient(s, { type: 'local/ack', seq: 6 });
     expect(s.wire).toEqual({ lastQueuedSeq: 7, appliedSeq: 7, ackedSeq: 6 });
     expect(s.game.gameId).toBe('g1');
@@ -340,7 +340,7 @@ describe('web client store · 同连接 restart / 新 epoch / 断开', () => {
     const fatal: ErrorCode[] = ['UNSUPPORTED_VERSION', 'UNAUTHENTICATED', 'SESSION_LIMIT', 'PAYLOAD_TOO_LARGE', 'SLOW_CONSUMER', 'INTERNAL', 'INVALID_MESSAGE'];
     for (const code of fatal) {
       expect(isFatalErrorCode(code)).toBe(true);
-      const next = deliver(base, { v: 2, t: 'error', code, message: 'fatal' });
+      const next = deliver(base, { v: 3, t: 'error', code, message: 'fatal' });
       expect(next.connection.phase).toBe('disconnected');
       expect(next.connection.reason).toBe(`error:${code}`);
       expect(next.connection.epoch).toBe(base.connection.epoch + 1);
@@ -351,7 +351,7 @@ describe('web client store · 同连接 restart / 新 epoch / 断开', () => {
     const nonFatal: ErrorCode[] = ['INVALID_ANSWER', 'STALE_REQUEST', 'INVALID_QUERY', 'INVALID_SETUP', 'ALREADY_STARTED', 'NOT_STARTED', 'NOT_FINISHED', 'INVALID_ACK', 'RESUME_UNSUPPORTED'];
     for (const code of nonFatal) {
       expect(isFatalErrorCode(code)).toBe(false);
-      const next = deliver(base, { v: 2, t: 'error', code, message: 'nonfatal', ...(code === 'INVALID_ANSWER' ? { ref: { command: 'answer' as const, requestId: 'p1' } } : {}) });
+      const next = deliver(base, { v: 3, t: 'error', code, message: 'nonfatal', ...(code === 'INVALID_ANSWER' ? { ref: { command: 'answer' as const, requestId: 'p1' } } : {}) });
       expect(next.connection.phase).toBe('playing');
       expect(next.connection.epoch).toBe(base.connection.epoch);
       expect(next.game.activePrompt?.requestId).toBe('p1');
@@ -366,27 +366,27 @@ describe('web client store · 同连接 restart / 新 epoch / 断开', () => {
     s = reduceClient(s, { type: 'local/querySent', queryId: 'q1', requestId: 'p1', optionId: 'c0', selectedSeats: [] });
     expect(s.game.pendingQuery?.queryId).toBe('q1');
     // targets 不占 seq；过期的 queryId 回报丢弃（同一 state 引用）
-    expect(deliver(s, { v: 2, t: 'targets', queryId: 'old', requestId: 'p1', optionId: 'c0', legalSeats: [1] })).toBe(s);
-    expect(deliver(s, { v: 2, t: 'targets', queryId: 'q1', requestId: 'p0', optionId: 'c0', legalSeats: [1] })).toBe(s);
-    expect(deliver(s, { v: 2, t: 'targets', queryId: 'q1', requestId: 'p1', optionId: 'c9', legalSeats: [1] })).toBe(s);
-    const got = deliver(s, { v: 2, t: 'targets', queryId: 'q1', requestId: 'p1', optionId: 'c0', legalSeats: [1, 2] });
+    expect(deliver(s, { v: 3, t: 'targets', queryId: 'old', requestId: 'p1', optionId: 'c0', legalSeats: [1] })).toBe(s);
+    expect(deliver(s, { v: 3, t: 'targets', queryId: 'q1', requestId: 'p0', optionId: 'c0', legalSeats: [1] })).toBe(s);
+    expect(deliver(s, { v: 3, t: 'targets', queryId: 'q1', requestId: 'p1', optionId: 'c9', legalSeats: [1] })).toBe(s);
+    const got = deliver(s, { v: 3, t: 'targets', queryId: 'q1', requestId: 'p1', optionId: 'c0', legalSeats: [1, 2] });
     expect(got.game.pendingQuery).toBeUndefined();
     expect(got.game.targets).toEqual({ queryId: 'q1', requestId: 'p1', optionId: 'c0', legalSeats: [1, 2] });
     expect(got.wire).toEqual(s.wire);
     // 无 pending 时 targets 一律丢弃
-    expect(deliver(got, { v: 2, t: 'targets', queryId: 'q2', requestId: 'p1', optionId: 'c0', legalSeats: [1] })).toBe(got);
+    expect(deliver(got, { v: 3, t: 'targets', queryId: 'q2', requestId: 'p1', optionId: 'c0', legalSeats: [1] })).toBe(got);
     // 新查询覆盖旧 targets；不匹配的 INVALID_QUERY 不清 pending
     s = reduceClient(got, { type: 'local/querySent', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [1] });
     expect(s.game.targets).toBeUndefined();
     expect(s.game.pendingQuery?.prefix).toEqual([1]);
-    const wrongQuery = deliver(s, { v: 2, t: 'error', code: 'INVALID_QUERY', message: 'bad', ref: { command: 'queryTargets', queryId: 'q1', requestId: 'p1' } });
+    const wrongQuery = deliver(s, { v: 3, t: 'error', code: 'INVALID_QUERY', message: 'bad', ref: { command: 'queryTargets', queryId: 'q1', requestId: 'p1' } });
     expect(wrongQuery.game.pendingQuery?.queryId).toBe('q2');
-    const badQuery = deliver(s, { v: 2, t: 'error', code: 'INVALID_QUERY', message: 'bad', ref: { command: 'queryTargets', queryId: 'q2', requestId: 'p1' } });
+    const badQuery = deliver(s, { v: 3, t: 'error', code: 'INVALID_QUERY', message: 'bad', ref: { command: 'queryTargets', queryId: 'q2', requestId: 'p1' } });
     expect(badQuery.game.pendingQuery).toBeUndefined();
     expect(badQuery.game.activePrompt?.requestId).toBe('p1');
     expect(badQuery.game.lastError?.code).toBe('INVALID_QUERY');
     // INVALID_ANSWER / STALE_REQUEST 不清 prompt / shownAt
-    const invalid = deliver(s, { v: 2, t: 'error', code: 'INVALID_ANSWER', message: 'no', ref: { command: 'answer', requestId: 'p1' } });
+    const invalid = deliver(s, { v: 3, t: 'error', code: 'INVALID_ANSWER', message: 'no', ref: { command: 'answer', requestId: 'p1' } });
     expect(invalid.game.activePrompt).toEqual(s.game.activePrompt);
     expect(invalid.game.activePrompt?.shownAt).toBe(500);
     expect(invalid.game.pendingQuery?.queryId).toBe('q2');
@@ -399,13 +399,13 @@ describe('web client store · 同连接 restart / 新 epoch / 断开', () => {
     let s = connectedState();
     s = reduceClient(s, { type: 'local/startSent' });
     expect(s.connection.phase).toBe('starting');
-    s = deliver(s, { v: 2, t: 'error', code: 'INVALID_SETUP', message: 'bad setup', ref: { command: 'start' } });
+    s = deliver(s, { v: 3, t: 'error', code: 'INVALID_SETUP', message: 'bad setup', ref: { command: 'start' } });
     expect(s.connection.phase).toBe('lobby');
     expect(s.game.lastError?.code).toBe('INVALID_SETUP');
     let fin = deliver(stateAfterStarted(), withSeq(parseServerFixture('gameOver.json', 'gameOver'), 2));
     fin = reduceClient(fin, { type: 'local/restartRequested' });
     expect(fin.game.restartPending).toBe(true);
-    const failure = deliver(fin, { v: 2, t: 'error', code: 'NOT_FINISHED', message: 'not finished', ref: { command: 'restart' } });
+    const failure = deliver(fin, { v: 3, t: 'error', code: 'NOT_FINISHED', message: 'not finished', ref: { command: 'restart' } });
     expect(failure.connection.phase).toBe('finished');
     expect(failure.game.restartPending).toBe(false);
     expect(canRequestRestart(failure)).toBe(true);

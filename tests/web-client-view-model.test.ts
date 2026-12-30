@@ -518,7 +518,7 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     expect(vm.table.confirmEnabled).toBe(true);
     mc.controller.confirm();
     expect(mc.sent.filter((m) => m.t === 'answer')).toEqual([
-      { v: 2, t: 'answer', requestId: 'p4', answer: { kind: 'cards', optionIds: ['c1'] } },
+      { v: 3, t: 'answer', requestId: 'p4', answer: { kind: 'cards', optionIds: ['c1'] } },
     ]);
     vm = view(multi.state, mc.controller.getState(), 0);
     expect(vm.table.submitting).toBe(true);
@@ -556,7 +556,7 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     expect(vm.table.cancelEnabled).toBe(true);
     controller.confirm();
     expect(sent.filter((m) => m.t === 'answer')).toEqual([
-      { v: 2, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c1', 'c0'] } },
+      { v: 3, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c1', 'c0'] } },
     ]);
     vm = view(state, controller.getState(), 0);
     expect(vm.table.submitting).toBe(true);
@@ -608,7 +608,7 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     expect(vm.table.confirmEnabled).toBe(true);
     controller.confirm();
     expect(sent.filter((m) => m.t === 'answer')).toEqual([
-      { v: 2, t: 'answer', requestId: 'p3', answer: { kind: 'card', optionId: 'c0' } },
+      { v: 3, t: 'answer', requestId: 'p3', answer: { kind: 'card', optionId: 'c0' } },
     ]);
   });
 
@@ -666,7 +666,7 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     expect(vm.table.confirmEnabled).toBe(true);
     // 取消：发 pass，上锁
     mc.controller.cancel();
-    expect(mc.sent.at(-1)).toEqual({ v: 2, t: 'answer', requestId: 'p8', answer: { kind: 'pass' } });
+    expect(mc.sent.at(-1)).toEqual({ v: 3, t: 'answer', requestId: 'p8', answer: { kind: 'pass' } });
     vm = view(state4, mc.controller.getState(), 0);
     expect(vm.table.submitting).toBe(true);
     expect(vm.table.confirmEnabled).toBe(false);
@@ -785,7 +785,7 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     ]);
     controller.gxConfirm();
     expect(sent.filter((m) => m.t === 'answer')).toEqual([
-      { v: 2, t: 'answer', requestId: 'p11', answer: { kind: 'guanxing', top: ['c0', 'c2'], bottom: ['c1'] } },
+      { v: 3, t: 'answer', requestId: 'p11', answer: { kind: 'guanxing', top: ['c0', 'c2'], bottom: ['c1'] } },
     ]);
     vm = view(state, controller.getState(), 0);
     expect(vm.submitting).toBe(true);

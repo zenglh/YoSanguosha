@@ -8,7 +8,7 @@ phase46 的完成判据不是「远程客户端可玩」而是「唯一生产客
 
 ### Requirement: 唯一生产入口与旧路径删除
 
-最终 `index.html → src/web/main.ts` SHALL 只创建同源 v2 传输与纯客户端；浏览器 MUST NOT 再运行 `startSession/Room/Player/AiAgent/HumanAgent`、浏览器随机种子、本地日志裁剪或规则目标计算。旧嵌入装配、`src/web/human-agent.ts`、`src/web/{log,names}.ts` 再导出及被替代的规则型请求/选牌模块 MUST 在同一 change 删除，不留开关或生产适配器。
+最终 `index.html → src/web/main.ts` SHALL 只创建同源 v3 传输与纯客户端；浏览器 MUST NOT 再运行 `startSession/Room/Player/AiAgent/HumanAgent`、浏览器随机种子、本地日志裁剪或规则目标计算。旧嵌入装配、`src/web/human-agent.ts`、`src/web/{log,names}.ts` 再导出及被替代的规则型请求/选牌模块 MUST 在同一 change 删除，不留开关或生产适配器。
 
 #### Scenario: 旧路径不再存在
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-phase46 把 phase45 的 loopback 基础变成唯一产品宿主：一条命令构建 Web 与后端，`pnpm start` 同源托管构建产物并提供 `/ws`；浏览器以一次性启动凭据换内存连接 token，开发用一条命令起带 HMR 与代理的前后端。安全模型仍限本机单人 loopback。phase47 起本机同源 loopback 普通 URL 直接可玩，不再默认强制 `#launch=<ticket>`；ticket 降为可选向后兼容，浏览器凭据仍不进 URL/日志，不防本机恶意进程。
+phase46 把 phase45 的 loopback 基础变成唯一产品宿主：一条命令构建 Web 与后端，`pnpm start` 同源托管构建产物并提供 `/ws`；浏览器以一次性启动凭据换内存连接 token，开发用一条命令起带 HMR 与代理的前后端。安全模型仍限本机单人 loopback。phase47 起本机同源 loopback 普通 URL 直接可玩，不再默认强制 `#launch=<ticket>`；ticket 降为可选向后兼容，浏览器凭据仍不进 URL/日志，不防本机恶意进程。 phase48 起产品协议升 v3（`identity` 帧），`/healthz` 报 protocol 3，bootstrap 响应 `{v:3,token}`；phase47 免票/旧票/安全行为不变。
 
 ## Requirements
 
@@ -13,7 +13,7 @@ phase46 把 phase45 的 loopback 基础变成唯一产品宿主：一条命令�
 #### Scenario: 构建后直接可玩
 
 - **WHEN** 干净工作树执行 `pnpm build` 后执行 `pnpm start -- --no-open --port 0`
-- **THEN** stdout 只有 `sanguosha: http://127.0.0.1:<port>/`（无 `#launch`、无 ticket、无 token），`GET /healthz` 报 protocol 2，`/` 返回真实构建 index 且 JS/CSS/图片音频从同源 `/assets/**` 可取，全新浏览器上下文直接打开该普通 URL 点开始即可经无票同源 bootstrap 与 `/ws` 完成 v2 整局；stderr 不含 token/ticket；源码未构建时 `start` 非零退出并说明先 build
+- **THEN** stdout 只有 `sanguosha: http://127.0.0.1:<port>/`（无 `#launch`、无 ticket、无 token），`GET /healthz` 报 protocol 3，`/` 返回真实构建 index 且 JS/CSS/图片音频从同源 `/assets/**` 可取，全新浏览器上下文直接打开该普通 URL 点开始即可经无票同源 bootstrap 与 `/ws` 完成 v3 整局；stderr 不含 token/ticket；源码未构建时 `start` 非零退出并说明先 build
 
 #### Scenario: 端口冲突与多实例
 
@@ -27,7 +27,7 @@ phase46 把 phase45 的 loopback 基础变成唯一产品宿主：一条命令�
 #### Scenario: 正常换取与刷新
 
 - **WHEN** 全新浏览器上下文打开普通 `http://127.0.0.1:<port>/`（无 hash/query/ticket、无旧 cookie）后点「开始游戏」、刷新，或打开旧有效 `#launch` 链接
-- **THEN** 首屏只显示设置不取凭据；点开始后同源 `POST {}` 返回 200 `{v:2,token}` 并签 HttpOnly/SameSite=Strict/Path=/ 的按端口 cookie（值与 token/ticket 独立），页面经 `/ws` `hello` 进入对局；地址栏、历史、Referer、日志、DOM 与 localStorage/sessionStorage 均无连接 token；刷新凭 HttpOnly cookie 或再次同源免票取得 token；旧 `#launch` 的 fragment 在 bootstrap 前被去掉；stdout/stderr 无 token/ticket
+- **THEN** 首屏只显示设置不取凭据；点开始后同源 `POST {}` 返回 200 `{v:3,token}` 并签 HttpOnly/SameSite=Strict/Path=/ 的按端口 cookie（值与 token/ticket 独立），页面经 `/ws` `hello` 进入对局；地址栏、历史、Referer、日志、DOM 与 localStorage/sessionStorage 均无连接 token；刷新凭 HttpOnly cookie 或再次同源免票取得 token；旧 `#launch` 的 fragment 在 bootstrap 前被去掉；stdout/stderr 无 token/ticket
 
 #### Scenario: 跨源与过期拒绝
 

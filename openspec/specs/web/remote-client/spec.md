@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Web 产品是协议 v2 的纯远程客户端。纯状态、回放、交互和 ViewModel 可在 Node 用假传输与假时钟测试；DOM 只显示 ViewModel 并发意图。规则、随机、日志裁剪、合法目标与超时托管只在 Node 后端。
+Web 产品是协议 v3 的纯远程客户端。纯状态、回放、交互和 ViewModel 可在 Node 用假传输与假时钟测试；DOM 只显示 ViewModel 并发意图。规则、随机、日志裁剪、合法目标与超时托管只在 Node 后端。
 
 ## Requirements
 
@@ -17,7 +17,7 @@ Web 产品是协议 v2 的纯远程客户端。纯状态、回放、交互和 Vi
 
 ### Requirement: 有序回放与真实展示确认
 
-客户端 SHALL 按 seq 顺序处理展示帧，重复旧 seq 幂等忽略、缺口失败关闭；started/event/log/prompt/promptClosed/gameOver 的 ack MUST 等对应渲染完成及所需停留结束，禁止收到即确认。事件按本地节拍呈现，五谷发放批次只在 finished 整批呈现；旧连接/旧 gameId/旧 requestId 的异步结果 MUST NOT 污染新局。
+客户端 SHALL 按 seq 顺序处理展示帧，重复旧 seq 幂等忽略、缺口失败关闭；started/identity/event/log/prompt/promptClosed/gameOver 的 ack MUST 等对应渲染完成及所需停留结束，禁止收到即确认。事件按本地节拍呈现，五谷发放批次只在 finished 整批呈现；`identity` 帧与事件内嵌 `ViewerState` 一样整体替换观察者视图，是选将前权威身份投影；本地身份猜测标记只是本局客户端 UI 状态，不改 wire/日志/权威状态。旧连接/旧 gameId/旧 requestId 的异步结果 MUST NOT 污染新局。
 
 #### Scenario: ack 是展示水位不是收包回执
 

@@ -27,7 +27,7 @@ import type {
 } from '../../protocol';
 
 /**
- * 草稿 → 协议 v2 Answer / UI Cancel intent 的纯编码器（phase46 B §4.5）。
+ * 草稿 → 协议 v3 Answer / UI Cancel intent 的纯编码器（phase46 B §4.5）。
  *
  * 只按当前 PromptBody 的 optionId / skill / choice / seat 编码；不返回 Card/Player 活对象，
  * 不猜规则合法性（服务端仍二次校验）。所有输入 id 必须属于当前 prompt；非法返回 undefined。
@@ -179,9 +179,9 @@ export function encodeCancelIntent(prompt: PromptBody, opts?: { readonly viewAsA
 }
 
 export function answerMessage(requestId: string, answer: Answer): ClientAnswer {
-  return { v: 2, t: 'answer', requestId, answer };
+  return { v: 3, t: 'answer', requestId, answer };
 }
 
 export function cancelMessage(requestId: string): ClientCancel {
-  return { v: 2, t: 'cancel', requestId };
+  return { v: 3, t: 'cancel', requestId };
 }

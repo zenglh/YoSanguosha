@@ -72,7 +72,7 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
     const seen: { historyCallsAtFetch: number; url: string; pathAtFetch: string }[] = [];
     const { fetchImpl, calls } = fakeFetch((call) => {
       seen.push({ historyCallsAtFetch: history.calls.length, url: call.url, pathAtFetch: location({ hash: '#launch=ticket-abc_123' }).pathname });
-      return response(200, { v: 2, token: 'tok-secret-XYZ' });
+      return response(200, { v: 3, token: 'tok-secret-XYZ' });
     });
     const token = await bootstrapCredential({ fetchImpl, location: loc, history });
     expect(token).toBe('tok-secret-XYZ');
@@ -99,7 +99,7 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
     const { fetchImpl, calls } = fakeFetch((call) => {
       const body = JSON.parse(call.init.body) as Record<string, unknown>;
       if ('ticket' in body) return response(401, {});
-      return response(200, { v: 2, token: 'cookie-refreshed-token' });
+      return response(200, { v: 3, token: 'cookie-refreshed-token' });
     });
     const token = await bootstrapCredential({ fetchImpl, location: location({ hash: '#launch=stale-ticket' }), history });
     expect(token).toBe('cookie-refreshed-token');
@@ -127,7 +127,7 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
 
   it('普通无 ticket（phase47 本机同源免票或刷新靠 HttpOnly cookie）发空对象 {}；空 #launch= 也去掉 fragment 但按无票处理', async () => {
     const history = new FakeHistory();
-    const { fetchImpl, calls } = fakeFetch(() => response(200, { v: 2, token: 'tok' }));
+    const { fetchImpl, calls } = fakeFetch(() => response(200, { v: 3, token: 'tok' }));
     await bootstrapCredential({ fetchImpl, location: location(), history });
     expect(calls[0]!.init.body).toBe('{}');
     expect(history.calls).toHaveLength(0);
@@ -158,18 +158,18 @@ describe('web transport · bootstrap 凭据交换（同源 fetch / 去 #launch /
   it('失败分类：401/403 凭据失效、网络错误不可达、其它 HTTP 错误、坏 JSON/错形状 响应异常；不重试、消息不含 token', async () => {
     const base = { location: location(), history: new FakeHistory(), };
     const cases: readonly [number | 'throw' | 'bad-json', unknown, string, number | undefined][] = [
-      [401, { v: 2, token: 'leak?' }, 'ticket-rejected', 401],
-      [403, { v: 2, token: 'leak?' }, 'ticket-rejected', 403],
+      [401, { v: 3, token: 'leak?' }, 'ticket-rejected', 401],
+      [403, { v: 3, token: 'leak?' }, 'ticket-rejected', 403],
       ['throw', null, 'unreachable', undefined],
-      [500, { v: 2, token: 'leak?' }, 'http-error', 500],
+      [500, { v: 3, token: 'leak?' }, 'http-error', 500],
       [404, {}, 'http-error', 404],
       ['bad-json', null, 'invalid-response', undefined],
       [200, null, 'invalid-response', undefined],
       [200, [], 'invalid-response', undefined],
       [200, { v: 1, token: 'tok' }, 'invalid-response', undefined],
-      [200, { v: 2, token: '' }, 'invalid-response', undefined],
-      [200, { v: 2 }, 'invalid-response', undefined],
-      [200, { v: 2, token: 123 }, 'invalid-response', undefined],
+      [200, { v: 3, token: '' }, 'invalid-response', undefined],
+      [200, { v: 3 }, 'invalid-response', undefined],
+      [200, { v: 3, token: 123 }, 'invalid-response', undefined],
     ];
     for (const [status, body, kind, httpStatus] of cases) {
       let attempts = 0;
@@ -262,7 +262,7 @@ async function openTransport(options?: {
   const { fetchImpl, calls } = fakeFetch(async () => {
     if (options?.fetchPending) return options.fetchPending;
     if (options?.fetchRejects) throw new Error('down');
-    return response(options?.bootstrapStatus ?? 200, options?.bootstrapBody ?? { v: 2, token: options?.token ?? 'secret-token' });
+    return response(options?.bootstrapStatus ?? 200, options?.bootstrapBody ?? { v: 3, token: options?.token ?? 'secret-token' });
   });
   const transport = new WsTransport({
     epoch: options?.epoch ?? 1,
@@ -302,7 +302,7 @@ describe('web transport · WsTransport hello v2 / 入站守卫 / 发送 / 关闭
     expect(h.transport.isOpen).toBe(true);
     expect(h.socket.sent).toHaveLength(1);
     expect(JSON.parse(h.socket.sent[0]!)).toEqual({
-      v: 2,
+      v: 3,
       t: 'hello',
       client: { kind: 'web', version: '0.1.0' },
       token: 'secret-token-123',
@@ -322,7 +322,7 @@ describe('web transport · WsTransport hello v2 / 入站守卫 / 发送 / 关闭
   });
 
   it('入站每帧 parseServerMessage：合法 v2 帧回调带 epoch；坏 JSON / v1 / 非文本 → protocol-error onError(epoch) + close(1008)，不再派发', async () => {
-    for (const bad of ['not-json', JSON.stringify({ ...rawFixture('hello-server'), v: 1 }), JSON.stringify({ v: 2, t: 'unknown' }), { blob: true }]) {
+    for (const bad of ['not-json', JSON.stringify({ ...rawFixture('hello-server'), v: 1 }), JSON.stringify({ v: 3, t: 'unknown' }), { blob: true }]) {
       const h = await openTransport({ epoch: 7 });
       const pending = h.transport.start();
       await microtasks();
@@ -367,8 +367,8 @@ describe('web transport · WsTransport hello v2 / 入站守卫 / 发送 / 关闭
     await pending;
     const before = h.socket.sent.length;
     expect(h.transport.send({ v: 1, t: 'leave' } as unknown as ClientMessage)).toBe(false);
-    expect(h.transport.send({ v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'bad' } } as unknown as ClientMessage)).toBe(false);
-    expect(h.transport.send({ v: 2, t: 'leave', extra: true } as unknown as ClientMessage)).toBe(false);
+    expect(h.transport.send({ v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'bad' } } as unknown as ClientMessage)).toBe(false);
+    expect(h.transport.send({ v: 3, t: 'leave', extra: true } as unknown as ClientMessage)).toBe(false);
     expect(h.socket.sent).toHaveLength(before);
     h.socket.throwOnSend = true;
     expect(h.transport.send(parseClientFixture('leave.json'))).toBe(false);
@@ -456,7 +456,7 @@ describe('web transport · WsTransport hello v2 / 入站守卫 / 发送 / 关闭
     const startPromise = closing.transport.start();
     const outcome = startPromise.catch((error: unknown) => error);
     closing.transport.close(); // bootstrap 未回来时用户离开
-    release(response(200, { v: 2, token: 'late-token' }));
+    release(response(200, { v: 3, token: 'late-token' }));
     const e3 = await outcome;
     expect(e3).toBeInstanceOf(TransportError);
     expect((e3 as TransportError).kind).toBe('closed-before-open');
@@ -486,17 +486,17 @@ describe('web transport · WsTransport hello v2 / 入站守卫 / 发送 / 关闭
     expect(g.socket.sent).toHaveLength(0);
   });
 
-  it('服务端 fixture 经 transport 入站后保持 v2 形状（started/prompt/event/gameOver/targets/error/bye）', async () => {
+  it('服务端 fixture 经 transport 入站后保持 v3 形状（identity/started/prompt/event/gameOver/targets/error/bye）', async () => {
     const h = await openTransport();
     const pending = h.transport.start();
     await microtasks();
     h.socket.open();
     await pending;
-    for (const name of ['started', 'prompt-play', 'event-judge-finished', 'gameOver', 'targets', 'error', 'bye', 'hello-server']) {
+    for (const name of ['identity', 'started', 'prompt-play', 'event-judge-finished', 'gameOver', 'targets', 'error', 'bye', 'hello-server']) {
       h.socket.message(JSON.stringify(rawFixture(name)));
     }
-    expect(h.messages.map((entry) => entry.message.t)).toEqual(['started', 'prompt', 'event', 'gameOver', 'targets', 'error', 'bye', 'hello']);
-    expect(h.messages.every((entry) => entry.message.v === 2 && entry.epoch === 1)).toBe(true);
+    expect(h.messages.map((entry) => entry.message.t)).toEqual(['identity', 'started', 'prompt', 'event', 'gameOver', 'targets', 'error', 'bye', 'hello']);
+    expect(h.messages.every((entry) => entry.message.v === 3 && entry.epoch === 1)).toBe(true);
     expect(parseServerFixture('started.json', 'started').gameId).toBe('g1');
   });
 });

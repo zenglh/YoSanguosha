@@ -1,0 +1,9 @@
+{
+  "v": 3,
+  "t": "start",
+  "setup": {
+    "mode": "1v1",
+    "timer": 30,
+    "seed": 42
+  }
+}

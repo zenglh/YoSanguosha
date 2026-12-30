@@ -50,15 +50,15 @@ describe('H2-01 火攻弃同花色手牌：PromptView singleClick=true 且客户
     expect(view.cancelAllowed).toBe(true);
     expect(view.banner.text).toContain('点击一张同花色的合法手牌即弃置');
     expect(view.banner.text).toContain('无需再点确定');
-    // 服务端真实帧形状经 protocol v2 封闭守卫；客户端只信任该 PromptView
-    const parsed = parseServerMessage({ v: 2, t: 'prompt', seq: 2, requestId: 'p1', prompt: { ...core, view }, timer: { mode: 'finite', timeoutMs: 30000 } });
+    // 服务端真实帧形状经 protocol v3 封闭守卫；客户端只信任该 PromptView
+    const parsed = parseServerMessage({ v: 3, t: 'prompt', seq: 2, requestId: 'p1', prompt: { ...core, view }, timer: { mode: 'finite', timeoutMs: 30000 } });
     if (!parsed.ok || parsed.value.t !== 'prompt') throw new Error('huoji prompt rejected by guard');
     expect(parsed.value.prompt.view.singleClick).toBe(true);
     const sent: ClientMessage[] = [];
     const controller = new InteractionController({ send: (message) => sent.push(message) });
     controller.syncPrompt({ requestId: parsed.value.requestId, prompt: parsed.value.prompt, timer: parsed.value.timer });
     controller.clickCard(1); // option c0 的唯一合法手牌：点一次即交，无需确认
-    expect(sent).toEqual([{ v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'cards', optionIds: ['c0'] } }]);
+    expect(sent).toEqual([{ v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'cards', optionIds: ['c0'] } }]);
     expect(controller.getState().submitting).toBe(true);
     expect(controller.getState().cards.selectedOptionIds).toEqual([]); // 不是只选中等待确定
     controller.clickCard(2);

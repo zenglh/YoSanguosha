@@ -1,0 +1,72 @@
+{
+  "v": 3,
+  "t": "prompt",
+  "seq": 12,
+  "requestId": "p3",
+  "prompt": {
+    "kind": "respond-card",
+    "seat": 0,
+    "options": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 3,
+          "objectName": "peach",
+          "suit": "heart",
+          "number": 3,
+          "type": "basic"
+        }
+      }
+    ],
+    "method": "response",
+    "pattern": "jink",
+    "promptKey": "slash",
+    "fromSeat": 1,
+    "againstCard": {
+      "id": 1,
+      "objectName": "slash",
+      "suit": "spade",
+      "number": 7,
+      "type": "basic"
+    },
+    "context": {
+      "kind": "nullify",
+      "targetSeat": 0,
+      "card": {
+        "id": 1,
+        "objectName": "slash",
+        "suit": "spade",
+        "number": 7,
+        "type": "basic"
+      },
+      "fromSeat": 1,
+      "skill": "kanpo",
+      "judgePattern": "heart",
+      "judgeGood": true,
+      "judgeReason": "leiji",
+      "judgeRelatedSeat": 1
+    },
+    "view": {
+      "banner": {
+        "text": "电脑1 对 你 使用了【杀】：是否使用【闪】？",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 120000
+  }
+}

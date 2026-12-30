@@ -1,0 +1,9 @@
+{
+  "v": 3,
+  "t": "hello",
+  "client": {
+    "kind": "web",
+    "version": "0.1.0"
+  },
+  "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+}

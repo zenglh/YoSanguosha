@@ -1,0 +1,30 @@
+{
+  "v": 3,
+  "t": "prompt",
+  "seq": 17,
+  "requestId": "p8",
+  "prompt": {
+    "kind": "choose-players",
+    "seat": 0,
+    "candidateSeats": [
+      1,
+      2,
+      3
+    ],
+    "min": 1,
+    "max": 2,
+    "reason": "tuxi",
+    "view": {
+      "banner": {
+        "text": "请选择 1–2 名有手牌的其他角色（选好后点确定）",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

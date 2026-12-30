@@ -61,6 +61,7 @@ export interface RemoteAppHandle {
 
 function isDisplayMessage(message: ServerMessage): message is DisplayMessage {
   switch (message.t) {
+    case 'identity':
     case 'started':
     case 'event':
     case 'log':
@@ -154,7 +155,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     state = reduceClient(state, action);
     if (action.type === 'local/ack' && state.wire.ackedSeq > lastAckedSent) {
       lastAckedSent = state.wire.ackedSeq;
-      transport?.send({ v: 2, t: 'ack', seq: lastAckedSent });
+      transport?.send({ v: 3, t: 'ack', seq: lastAckedSent });
     }
   };
 
@@ -209,6 +210,11 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
       },
       onViewAsIntent: (intent) => {
         controller.setViewAsIntent(intent);
+        refreshUi();
+      },
+      onIdentityMark: (seat) => {
+        // 仅本地 UI 标记：只派发纯 reducer 本地动作，不发任何协议帧、不改 rules/日志
+        dispatch({ type: 'local/cycleIdentityMark', seat });
         refreshUi();
       },
     },
@@ -459,7 +465,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     writeAutoStarted();
     const setup = pendingStart;
     pendingStart = undefined;
-    if (conn.send({ v: 2, t: 'start', setup })) {
+    if (conn.send({ v: 3, t: 'start', setup })) {
       dispatch({ type: 'local/startSent' });
     }
   }
@@ -591,7 +597,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     if (!canRequestRestart(state)) return;
     const conn = transport;
     if (!conn || !conn.isOpen) return;
-    if (!conn.send({ v: 2, t: 'restart' })) return;
+    if (!conn.send({ v: 3, t: 'restart' })) return;
     dispatch({ type: 'local/restartRequested' });
     armLatchOnNextStarted = true;
     refreshUi();
@@ -636,7 +642,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     transport = null;
     pendingStart = undefined;
     if (current) {
-      if (current.isOpen) current.send({ v: 2, t: 'leave' });
+      if (current.isOpen) current.send({ v: 3, t: 'leave' });
       try {
         current.close();
       } catch {

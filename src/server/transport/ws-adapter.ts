@@ -123,7 +123,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
         res.end('Method Not Allowed');
         return;
       }
-      const body = Buffer.from(JSON.stringify({ status: 'ok', protocol: 2, version: options.serverVersion ?? '0.1.0' }), 'utf8');
+      const body = Buffer.from(JSON.stringify({ status: 'ok', protocol: 3, version: options.serverVersion ?? '0.1.0' }), 'utf8');
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': String(body.length),
@@ -240,7 +240,7 @@ export async function startLoopbackServer(options: LoopbackServerOptions = {}): 
     channelRef = handle.channel;
     ws.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
       if (isBinary) {
-        handle.channel.sendControlFinal({ v: 2, t: 'error', code: 'INVALID_MESSAGE', message: 'binary frames are not supported' });
+        handle.channel.sendControlFinal({ v: 3, t: 'error', code: 'INVALID_MESSAGE', message: 'binary frames are not supported' });
         handle.channel.closeTransport(CloseCode.unsupportedData, 'binary-frame');
         return;
       }

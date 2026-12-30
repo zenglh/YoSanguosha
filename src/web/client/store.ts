@@ -11,6 +11,7 @@ import type {
   ViewerState,
 } from '../../protocol';
 import { nextGraceState, type GraceState } from './grace';
+import { cycleIdentityMark, pruneIdentityMarks, seatRoleRevealed, selfGeneralSelected, type IdentityMarks } from './identity';
 import { applyPlaybackLog, clearTransient, createPlaybackState, reducePlayback, type PlaybackState, type TransientKind } from './playback';
 
 /**
@@ -21,6 +22,8 @@ import { applyPlaybackLog, clearTransient, createPlaybackState, reducePlayback, 
  *   `seq <= lastQueuedSeq` 幂等忽略；`seq > lastQueuedSeq + 1` 是不可恢复缺口 → fail-closed
  *   进入 protocol-error（不猜、不跳过续玩）；hello/targets/error/bye 不占 seq；
  * - 同连接 restart：started.seq 沿旧 seq 继续，保留 wire 水位，按新 gameId 清空全部局内状态；
+ * - phase48：`identity` 帧在选将前设置权威 ViewerState（只含本人/主公可见角色）；本地身份标记只存
+ *   `game.identityMarks`（纯 reducer 本地动作，不进协议），新局/断线/离局/真实揭晓即清；
  * - 新连接/断开/致命错误递增 epoch，旧 epoch 的服务端帧一律丢弃；
  * - `ack(n)` 是累计已真正呈现且需停留的帧已停完的最高连续 seq（由 replay 调 local/ack 推进）。
  */
@@ -37,7 +40,7 @@ export type ConnectionPhase =
   | 'protocol-error';
 
 export interface HelloState {
-  readonly protocol: 2;
+  readonly protocol: 3;
   readonly serverVersion: string;
   readonly connectionId: string;
   readonly resumable: false;
@@ -98,6 +101,8 @@ export interface GameState {
   readonly targets?: TargetsResultState;
   readonly playback: PlaybackState;
   readonly grace?: GraceState;
+  /** 本地玩家对未公开对手的身份猜测标记（仅 UI 状态；绝不发送/不入日志） */
+  readonly identityMarks?: IdentityMarks;
   readonly restartPending: boolean;
   readonly endedByDisconnect: boolean;
   readonly lastError?: { readonly code: ErrorCode; readonly message: string; readonly ref?: ErrorRef };
@@ -154,23 +159,36 @@ function isTerminalPhase(phase: ConnectionPhase): boolean {
 }
 
 function clearPromptScoped(game: GameState): GameState {
+  const hasMarks = game.identityMarks !== undefined;
   if (
     game.activePrompt === undefined &&
     game.pendingQuery === undefined &&
     game.targets === undefined &&
     !game.restartPending &&
-    game.endedByDisconnect
+    game.endedByDisconnect &&
+    !hasMarks
   ) {
     return game;
   }
+  const { identityMarks: _dropMarks, ...rest } = game;
   return {
-    ...game,
+    ...rest,
     activePrompt: undefined,
     pendingQuery: undefined,
     targets: undefined,
     restartPending: false,
     endedByDisconnect: true,
   };
+}
+
+/** 写回本地标记集；undefined 表示无标记且不保留空壳字段。 */
+function withIdentityMarks(game: GameState, marks: IdentityMarks | undefined): GameState {
+  if (marks === undefined) {
+    if (game.identityMarks === undefined) return game;
+    const { identityMarks: _dropMarks, ...rest } = game;
+    return rest;
+  }
+  return { ...game, identityMarks: marks };
 }
 
 /** 进入断开态：递增 epoch，清 prompt/查询/乐观草稿相关，保留最后画面/日志/outcome 供遮罩下显示 */
@@ -287,17 +305,25 @@ function applyServer(state: ClientState, message: ServerMessage): ClientState {
         game,
       };
     }
+    case 'identity': {
+      // 选将前权威投影：只设 viewer（本人/主公公开角色），不写日志/不重放事件/不触碰本地标记
+      return setGame(state, { ...state.game, viewer: message.state }, wire);
+    }
     case 'event': {
       const event = message.event;
       const fresh = event.kind === 'game-started';
       const playback = reducePlayback(fresh ? createPlaybackState() : state.game.playback, event);
       const grace = fresh ? undefined : nextGraceState(state.game.grace, event);
-      return setGame(state, {
+      // 真实揭晓（阵亡等使投影 role 非空）后自动清掉该座位的本地猜测；仍隐藏的保留
+      const revealedSeats = new Set<number>();
+      for (const player of event.state.players) if (seatRoleRevealed(player)) revealedSeats.add(player.seat);
+      const base: GameState = {
         ...state.game,
         viewer: event.state,
         playback,
         ...(grace !== undefined ? { grace } : { grace: undefined }),
-      }, wire);
+      };
+      return setGame(state, withIdentityMarks(base, pruneIdentityMarks(state.game.identityMarks, revealedSeats)), wire);
     }
     case 'log': {
       const entries = message.entries;
@@ -328,12 +354,13 @@ function applyServer(state: ClientState, message: ServerMessage): ClientState {
       }, wire);
     }
     case 'gameOver': {
+      const { identityMarks: _dropMarks, ...restGame } = state.game;
       return {
         ...state,
         connection: { ...state.connection, phase: 'finished' },
         wire,
         game: {
-          ...state.game,
+          ...restGame,
           outcome: message.outcome,
           activePrompt: undefined,
           pendingQuery: undefined,
@@ -357,6 +384,7 @@ export type ClientAction =
   | { readonly type: 'local/settleTransient'; readonly kind: TransientKind }
   | { readonly type: 'local/querySent'; readonly queryId: string; readonly requestId: string; readonly optionId: string; readonly selectedSeats: readonly number[] }
   | { readonly type: 'local/ack'; readonly seq: number }
+  | { readonly type: 'local/cycleIdentityMark'; readonly seat: number }
   | { readonly type: 'local/disconnect'; readonly reason: string; readonly epoch?: number }
   | { readonly type: 'local/protocolError'; readonly reason: string; readonly epoch?: number }
   | { readonly type: 'local/leave' };
@@ -419,6 +447,27 @@ export function reduceClient(state: ClientState, action: ClientAction): ClientSt
         },
         targets: undefined,
       });
+    }
+    case 'local/cycleIdentityMark': {
+      // 仅本地 UI 标记：不发送协议、不改权威状态；仅牌局进行中且该座位仍隐藏时可推进
+      if (state.connection.phase !== 'playing' || isTerminalPhase(state.connection.phase)) return state;
+      if (state.game.outcome !== undefined) return state;
+      const active = state.game.activePrompt?.prompt;
+      if (active?.kind === 'choice' && active.skill === 'general-selection') return state;
+      if (!Number.isInteger(action.seat) || action.seat < 0) return state;
+      const viewer = state.game.viewer;
+      if (!viewer) return state;
+      const player = viewer.players.find((each) => each.seat === action.seat);
+      if (!player) return state;
+      const viewerSeat = state.game.started?.viewerSeat ?? viewer.players.find((each) => each.controller === 'human')?.seat;
+      if (action.seat === viewerSeat) return state;
+      // S48-01：本人武将尚未选定（started→identity 后、game-started 前）不得标记；与 view-model 同条件
+      const self = viewer.players.find((each) => each.seat === viewerSeat);
+      if (!selfGeneralSelected(self)) return state;
+      if (seatRoleRevealed(player)) return state;
+      const marks = cycleIdentityMark(state.game.identityMarks, action.seat, true);
+      if (marks === state.game.identityMarks) return state;
+      return setGame(state, withIdentityMarks(state.game, marks));
     }
     case 'local/ack': {
       if (isTerminalPhase(state.connection.phase) || state.connection.phase === 'idle') return state;

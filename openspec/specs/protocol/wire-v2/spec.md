@@ -2,23 +2,23 @@
 
 ## Purpose
 
-phase46 产品线协议 v2。它在冻结的 v1 上补全真实 Web 界面与未来其他客户端所需的展示事实：虚拟牌子牌牌面、观察者距离、逐动作事件类别、服务端生成的提示正文与交互政策、显式 ViewAs 计划。答案、请求级句柄、ack 释放、权威计时与隐私边界沿用 v1。
+phase46–47 产品线协议 v2，在冻结的 v1 上补全真实 Web 界面所需的展示事实（子牌牌面、观察者距离、逐动作事件、服务端提示展示、ViewAs 计划）。phase48 起 v2 冻结为历史合同，由 `protocol/wire-v3` 独占取代：产品服务端/Web/测试不再解析或发送 v2，`protocol/fixtures/v2/` 原样保留作历史样例不读；本文件需求原文保留供追溯（v2 的展示/核心语义由 v3 继承）。
 
 ## Requirements
 
 ### Requirement: v2 独占与版本切换
 
-产品服务端与客户端 SHALL 全部使用 `v:2` 与 `hello.protocol:2`，v2 帧保持封闭形状、11 类 prompt/answer、控制命令与错误码。v1 只作为已归档历史合同保留且不协商；收到 `v:1` 或非法版本 MUST 回 `UNSUPPORTED_VERSION` 后关闭，不降级或双发。
+phase46–47 产品服务端与客户端曾全部使用 `v:2` 与 `hello.protocol:2`，v2 帧保持封闭形状、11 类 prompt/answer、控制命令与错误码。phase48 起 v2 冻结为历史合同：产品 MUST NOT 解析或发送 v2，`protocol/wire-v3` 独占；收到 `v:1`/`v:2` 或非法版本 MUST 回 `UNSUPPORTED_VERSION` 后关闭，不降级、不双发、不双解析。v2 的历史语义由 `protocol/wire-v3` 继承。
 
-#### Scenario: 产品只接受 v2
+#### Scenario: v2 历史合同不再被产品接受
 
-- **WHEN** v2 客户端完成握手、开局、回答并重开，另一连接发送 v1 hello 或混合版本帧
-- **THEN** v2 全流程通过全部封闭守卫；v1 连接未创建 Room 即被 `UNSUPPORTED_VERSION` 拒绝，构建产物不含 v1 兼容分支
+- **WHEN** phase48 产品服务端/客户端运行，且另一连接向 v3 后端发送 v2 hello、v2 帧或 v1/v2 混合版本帧
+- **THEN** v2 与 v1 连接均未创建 Room 即被 `UNSUPPORTED_VERSION` 拒绝；产品构建产物不含 v1/v2 兼容分支；`protocol/fixtures/v2/` 保留为冻结历史样例不再被产品测试读取，现役契约在 `protocol/fixtures/v3/`
 
-#### Scenario: fixtures 成为客户端契约
+#### Scenario: fixtures 成为客户端契约（历史）
 
-- **WHEN** 运行协议测试并把 `protocol/fixtures/v2/*.json` 直接交给 Web store、答案编码器与传输守卫
-- **THEN** 43 个原合法样例迁移后全部通过，原 69 条非法例逐项保留并新增 v2 缺字段/错型/枚举/重复标签等拒绝
+- **WHEN** phase46 运行协议测试并把 `protocol/fixtures/v2/*.json` 直接交给当时 Web store、答案编码器与传输守卫
+- **THEN** 53 个合法样例（20 客户端 + 33 服务端）与原非法清单（35/93）全部按 v2 封闭守卫通过/拒绝；该样例集自 phase48 起冻结保留，不再随现役改动变化
 
 ### Requirement: 观察者视图与卡片展示细节
 

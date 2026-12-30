@@ -5,7 +5,7 @@ import { parseClientMessage, parseServerMessage } from '../../src/protocol';
 import type { ClientMessage, ErrorCode, ServerMessage } from '../../src/protocol';
 import { PROMPT_KINDS, PROTOCOL_VERSION, STATE_CHANGE_MOTIONS } from '../../src/protocol';
 
-const FIXTURE_DIR = resolve(process.cwd(), 'protocol', 'fixtures', 'v2');
+const FIXTURE_DIR = resolve(process.cwd(), 'protocol', 'fixtures', 'v3');
 const load = (name: string): unknown => JSON.parse(readFileSync(resolve(FIXTURE_DIR, name), 'utf8'));
 
 const VALID_CLIENT = [
@@ -17,7 +17,7 @@ const VALID_CLIENT = [
 ] as const;
 
 const VALID_SERVER = [
-  'hello-server.json', 'started.json', 'event.json', 'event-state-changed.json', 'log.json',
+  'hello-server.json', 'identity.json', 'started.json', 'event.json', 'event-state-changed.json', 'log.json',
   'promptClosed.json', 'targets.json', 'error.json', 'bye.json', 'gameOver.json',
   ...PROMPT_KINDS.map((kind) => `prompt-${kind}.json`),
   // v2 追加样例：判定 verdict、虚拟牌 subcardViews、多 motion、未知技能通用 banner、单牌即选
@@ -41,17 +41,17 @@ interface PromptFrame {
 const promptFrames = (): PromptFrame[] =>
   VALID_SERVER.filter((name) => name.startsWith('prompt-')).map((name) => load(name) as PromptFrame);
 
-describe('protocol v2 fixtures', () => {
+describe('protocol v3 fixtures', () => {
   it('目录里的每个 JSON 文件都能被 JSON.parse（语言无关、无 TS/engine 引用）', () => {
     const files = readdirSync(FIXTURE_DIR).filter((name) => name.endsWith('.json'));
     expect(files.length).toBe(VALID_CLIENT.length + VALID_SERVER.length + 2);
     for (const name of files) expect(() => load(name), name).not.toThrow();
   });
 
-  it('全部合法客户端 fixture（v2）通过 parseClientMessage 并 JSON 往返无损', () => {
+  it('全部合法客户端 fixture（v3）通过 parseClientMessage 并 JSON 往返无损', () => {
     for (const name of VALID_CLIENT) {
       const raw = load(name);
-      expect((raw as { v: number }).v).toBe(2);
+      expect((raw as { v: number }).v).toBe(3);
       const result = parseClientMessage(raw);
       expect(result.ok, `${name}: ${result.ok ? '' : result.message}`).toBe(true);
       if (!result.ok) continue;
@@ -61,10 +61,10 @@ describe('protocol v2 fixtures', () => {
     }
   });
 
-  it('全部合法服务端 fixture（v2）通过 parseServerMessage 并 JSON 往返无损', () => {
+  it('全部合法服务端 fixture（v3）通过 parseServerMessage 并 JSON 往返无损', () => {
     for (const name of VALID_SERVER) {
       const raw = load(name);
-      expect((raw as { v: number }).v, name).toBe(2);
+      expect((raw as { v: number }).v, name).toBe(3);
       const result = parseServerMessage(raw);
       expect(result.ok, `${name}: ${result.ok ? '' : result.message}`).toBe(true);
       if (!result.ok) continue;
@@ -98,7 +98,7 @@ describe('protocol v2 fixtures', () => {
     expect(seenPrompts.size).toBe(11);
   });
 
-  it('v2 展示字段样例覆盖：每类 prompt 带非空中文 view、至少 5 种 motion、verdict、ViewAs 两意图/Spear/多源、subcardViews、距离/范围', () => {
+  it('v2/v3 展示字段样例覆盖：每类 prompt 带非空中文 view、至少 5 种 motion、verdict、ViewAs 两意图/Spear/多源、subcardViews、距离/范围', () => {
     for (const frame of promptFrames()) {
       const view = frame.prompt.view;
       expect(view, frame.prompt.kind).toBeDefined();
@@ -146,7 +146,7 @@ describe('protocol v2 fixtures', () => {
 
   it('非法 fixture 清单逐项按稳定错误码拒绝（客户端帧）', () => {
     const list = load('invalid-client.json') as { name: string; expected: ErrorCode; frame: unknown }[];
-    expect(list.length).toBe(35);
+    expect(list.length).toBe(36);
     expect(new Set(list.map((entry) => entry.name)).size).toBe(list.length);
     for (const entry of list) {
       const result = parseClientMessage(entry.frame);
@@ -157,7 +157,7 @@ describe('protocol v2 fixtures', () => {
 
   it('非法 fixture 清单逐项按稳定错误码拒绝（服务端帧）', () => {
     const list = load('invalid-server.json') as { name: string; expected: ErrorCode; frame: unknown }[];
-    expect(list.length).toBe(93);
+    expect(list.length).toBe(102);
     expect(new Set(list.map((entry) => entry.name)).size).toBe(list.length);
     for (const entry of list) {
       const result = parseServerMessage(entry.frame);
@@ -166,26 +166,26 @@ describe('protocol v2 fixtures', () => {
     }
   });
 
-  it('守卫自身对超限数组/超长字符串/非有限数/深层 hint 拒绝（v2 帧形状）', () => {
+  it('守卫自身对超限数组/超长字符串/非有限数/深层 hint 拒绝（v3 帧形状）', () => {
     const view = { banner: { text: '请操作', tone: 'act' }, cancelAllowed: true, singleClick: false };
     const manyIds = Array.from({ length: 257 }, (_, index) => `c${index}`);
-    const manyCards = parseClientMessage({ v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'cards', optionIds: manyIds } });
+    const manyCards = parseClientMessage({ v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'cards', optionIds: manyIds } });
     expect(manyCards.ok).toBe(false);
     if (!manyCards.ok) expect(manyCards.code).toBe('INVALID_ANSWER');
 
-    const longChoice = parseClientMessage({ v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'choice', value: 'x'.repeat(1025) } });
+    const longChoice = parseClientMessage({ v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'choice', value: 'x'.repeat(1025) } });
     expect(longChoice.ok).toBe(false);
     if (!longChoice.ok) expect(longChoice.code).toBe('INVALID_ANSWER');
 
-    const nanAck = parseClientMessage({ v: 2, t: 'ack', seq: Number.NaN });
+    const nanAck = parseClientMessage({ v: 3, t: 'ack', seq: Number.NaN });
     expect(nanAck.ok).toBe(false);
-    const infAck = parseClientMessage({ v: 2, t: 'ack', seq: Number.POSITIVE_INFINITY });
+    const infAck = parseClientMessage({ v: 3, t: 'ack', seq: Number.POSITIVE_INFINITY });
     expect(infAck.ok).toBe(false);
 
     let deep: unknown = 'leaf';
     for (let i = 0; i < 12; i += 1) deep = [deep];
     const tooDeep = parseServerMessage({
-      v: 2, t: 'prompt', seq: 1, requestId: 'p1',
+      v: 3, t: 'prompt', seq: 1, requestId: 'p1',
       prompt: { kind: 'invoke-skill', seat: 0, skill: 'x', hint: { nested: deep }, view },
       timer: { mode: 'unlimited' },
     });
@@ -193,38 +193,69 @@ describe('protocol v2 fixtures', () => {
 
     // 合法 hint 嵌套（<=8 层）与合法 view 通过
     const okHint = parseServerMessage({
-      v: 2, t: 'prompt', seq: 1, requestId: 'p1',
+      v: 3, t: 'prompt', seq: 1, requestId: 'p1',
       prompt: { kind: 'invoke-skill', seat: 0, skill: 'x', hint: { a: [{ kind: 'seat', seat: 1 }, 's', 1, true, null], nested: { b: 2 } }, view },
       timer: { mode: 'unlimited' },
     });
     expect(okHint.ok).toBe(true);
   });
 
-  it('非法版本不进入业务：v1 帧（含 v1 hello）→ UNSUPPORTED_VERSION；缺/未知 t 或非整数 v → INVALID_MESSAGE；PROTOCOL_VERSION=2', () => {
-    expect(PROTOCOL_VERSION).toBe(2);
-    const v1 = parseClientMessage({ v: 1, t: 'start', setup: { mode: '1v1', timer: 30 } });
-    expect(v1.ok).toBe(false);
-    if (!v1.ok) expect(v1.code).toBe('UNSUPPORTED_VERSION');
-    const v1Hello = parseClientMessage({ v: 1, t: 'hello', client: { kind: 'web', version: '0.1.0' }, token: 'abc' });
-    expect(v1Hello.ok).toBe(false);
-    if (!v1Hello.ok) expect(v1Hello.code).toBe('UNSUPPORTED_VERSION');
-    const v1Server = parseServerMessage({ v: 1, t: 'bye', reason: 'left' });
-    expect(v1Server.ok).toBe(false);
-    if (!v1Server.ok) expect(v1Server.code).toBe('UNSUPPORTED_VERSION');
-    const v1ServerHello = parseServerMessage({ v: 1, t: 'hello', protocol: 1, serverVersion: 'x', connectionId: 'c1', resumable: false });
-    expect(v1ServerHello.ok).toBe(false);
-    if (!v1ServerHello.ok) expect(v1ServerHello.code).toBe('UNSUPPORTED_VERSION');
-    for (const bad of [{ v: 2 }, { v: 2, t: 3 }, { v: '2', t: 'leave' }, { v: 0, t: 'leave' }, null, 'x', []]) {
+  it('非法版本不进入业务：v1/v2 帧（含 hello）→ UNSUPPORTED_VERSION；缺/未知 t 或非整数 v → INVALID_MESSAGE；PROTOCOL_VERSION=3', () => {
+    expect(PROTOCOL_VERSION).toBe(3);
+    for (const version of [1, 2]) {
+      const clientFrame = parseClientMessage({ v: version, t: 'start', setup: { mode: '1v1', timer: 30 } });
+      expect(clientFrame.ok).toBe(false);
+      if (!clientFrame.ok) expect(clientFrame.code).toBe('UNSUPPORTED_VERSION');
+      const hello = parseClientMessage({ v: version, t: 'hello', client: { kind: 'web', version: '0.1.0' }, token: 'abc' });
+      expect(hello.ok).toBe(false);
+      if (!hello.ok) expect(hello.code).toBe('UNSUPPORTED_VERSION');
+      const server = parseServerMessage({ v: version, t: 'bye', reason: 'left' });
+      expect(server.ok).toBe(false);
+      if (!server.ok) expect(server.code).toBe('UNSUPPORTED_VERSION');
+      const serverHello = parseServerMessage({ v: version, t: 'hello', protocol: version, serverVersion: 'x', connectionId: 'c1', resumable: false });
+      expect(serverHello.ok).toBe(false);
+      if (!serverHello.ok) expect(serverHello.code).toBe('UNSUPPORTED_VERSION');
+    }
+    for (const bad of [{ v: 3 }, { v: 3, t: 3 }, { v: '3', t: 'leave' }, { v: 0, t: 'leave' }, null, 'x', []]) {
       const result = parseClientMessage(bad);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.code, JSON.stringify(bad)).toBe(bad && typeof bad === 'object' && 'v' in bad && bad.v === 0 ? 'UNSUPPORTED_VERSION' : 'INVALID_MESSAGE');
     }
+    // hello.protocol 必须为 3：v3 帧里写 protocol 2 是 INVALID_MESSAGE（非版本切换）
+    const staleHello = parseServerMessage({ v: 3, t: 'hello', protocol: 2, serverVersion: 'x', connectionId: 'c1', resumable: false });
+    expect(staleHello.ok).toBe(false);
+    if (!staleHello.ok) {
+      expect(staleHello.code).toBe('INVALID_MESSAGE');
+      expect(staleHello.message).toContain('hello.protocol must be 3');
+    }
   });
 
-  it('v2 新约束直接断言：缺 view、错 tone、motion 枚举、verdict 必填、viewAs 约束、subcardViews 不递归', () => {
+  it('v3 identity 帧：仅接受封闭 {v,t,seq,state}，state 走 ViewerState 同一守卫（未知键/缺 state/缺 hand/坏 role/seq 0 拒绝）', () => {
+    const fixture = load('identity.json') as { v: number; t: string; seq: number; state: { players: { seat: number; role: string | null; isLord: boolean }[] } };
+    expect(fixture).toMatchObject({ v: 3, t: 'identity', seq: 2 });
+    const ok = parseServerMessage(fixture);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.value).toEqual(fixture);
+    expect(fixture.state.players.map((p) => [p.seat, p.role, p.isLord])).toEqual([[0, 'lord', true], [1, 'rebel', false]]);
+    const base = { v: 3, t: 'identity', seq: 2, state: fixture.state };
+    const cases: readonly [string, Record<string, unknown>][] = [
+      ['missing-state', { v: 3, t: 'identity', seq: 2 }],
+      ['extra-key', { ...base, roles: [] }],
+      ['bad-seq', { ...base, seq: 0 }],
+      ['state-extra-key', { ...base, state: { ...fixture.state, extra: true } }],
+      ['state-bad-role', { ...base, state: { ...fixture.state, players: [{ ...fixture.state.players[0], role: 'spy' }] } }],
+    ];
+    for (const [label, frame] of cases) {
+      const result = parseServerMessage(frame);
+      expect(result.ok, label).toBe(false);
+      if (!result.ok) expect(result.code, label).toBe('INVALID_MESSAGE');
+    }
+  });
+
+  it('v2/v3 新约束直接断言：缺 view、错 tone、motion 枚举、verdict 必填、viewAs 约束、subcardViews 不递归', () => {
     const view = { banner: { text: '请操作', tone: 'act' }, cancelAllowed: true, singleClick: false };
     const promptFrame = (extra: Record<string, unknown>): unknown => ({
-      v: 2, t: 'prompt', seq: 1, requestId: 'p1',
+      v: 3, t: 'prompt', seq: 1, requestId: 'p1',
       prompt: { kind: 'invoke-skill', seat: 0, skill: 'x', hint: {}, ...extra },
       timer: { mode: 'unlimited' },
     });
@@ -236,13 +267,13 @@ describe('protocol v2 fixtures', () => {
     expect(STATE_CHANGE_MOTIONS).toHaveLength(13);
     expect(new Set(STATE_CHANGE_MOTIONS).size).toBe(13);
     for (const motion of STATE_CHANGE_MOTIONS) {
-      const event = { v: 2, t: 'event', seq: 1, event: { kind: 'state-changed', motion, state: { turnSeat: null, players: [], hand: [] } } };
+      const event = { v: 3, t: 'event', seq: 1, event: { kind: 'state-changed', motion, state: { turnSeat: null, players: [], hand: [] } } };
       expect(parseServerMessage(event).ok, motion).toBe(true);
     }
-    const noMotion = parseServerMessage({ v: 2, t: 'event', seq: 1, event: { kind: 'state-changed', state: { turnSeat: null, players: [], hand: [] } } });
+    const noMotion = parseServerMessage({ v: 3, t: 'event', seq: 1, event: { kind: 'state-changed', state: { turnSeat: null, players: [], hand: [] } } });
     expect(noMotion.ok).toBe(false);
     const noVerdict = parseServerMessage({
-      v: 2, t: 'event', seq: 1,
+      v: 3, t: 'event', seq: 1,
       event: { kind: 'judge-finished', seat: 0, card: { id: 1, objectName: 'slash', suit: 'spade', number: 7, type: 'basic' }, good: true, state: { turnSeat: null, players: [], hand: [] } },
     });
     expect(noVerdict.ok).toBe(false);

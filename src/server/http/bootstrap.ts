@@ -225,18 +225,18 @@ export class BootstrapGate {
         sendJson(res, 401, { error: 'unauthorized' });
         return;
       }
-      sendJson(res, 200, { v: 2, token: this.token }, { 'Set-Cookie': this.cookieHeader() });
+      sendJson(res, 200, { v: 3, token: this.token }, { 'Set-Cookie': this.cookieHeader() });
       return;
     }
     const cookie = this.cookieFromRequest(req);
     if (cookie !== undefined && safeEqual(cookie, this.cookieSecret)) {
       // 刷新：同一进程 token，同一 cookie 不再重签
-      sendJson(res, 200, { v: 2, token: this.token });
+      sendJson(res, 200, { v: 3, token: this.token });
       return;
     }
     // 无票且无有效 cookie：只有可信 loopback 传输上的精确本机允许源才自授权；旧/错 cookie 按首次处理并覆盖
     if (this.ticketlessOrigins.has(origin)) {
-      sendJson(res, 200, { v: 2, token: this.token }, { 'Set-Cookie': this.cookieHeader() });
+      sendJson(res, 200, { v: 3, token: this.token }, { 'Set-Cookie': this.cookieHeader() });
       return;
     }
     sendJson(res, 401, { error: 'unauthorized' });

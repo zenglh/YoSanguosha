@@ -11,7 +11,7 @@ import { fitScale } from './stage';
 import { handHeaderText } from '../client/view-model';
 import { PointerLatch } from '../client/pointer-latch';
 import type { Pace } from '../client/pace';
-import type { BannerView, ChooserModel, RevealModel, TableView } from '../client/view-model';
+import type { BannerView, ChooserIdentityModel, ChooserModel, RevealModel, TableView } from '../client/view-model';
 
 export type {
   BannerView,
@@ -53,6 +53,8 @@ export interface TableCallbacks {
   onGracePick(cardId: number): void;
   /** 同源多意图分支（连环 使用/重铸） */
   onViewAsIntent(intent: 'use' | 'recast'): void;
+  /** phase48：点击/键盘激活未公开对手座位的本地身份徽章，循环本地猜测标记（仅本地 UI，不发协议） */
+  onIdentityMark(seat: number): void;
 }
 
 interface ChooserItem {
@@ -116,6 +118,7 @@ export class Table {
   private logBox!: HTMLElement;
   private selfbar!: HTMLElement;
   private chooser!: HTMLElement;
+  private chooserIdentity!: HTMLElement;
   private chooserTitle!: HTMLElement;
   /** phase44：全屏选择面板也显示当前人类操作的时限（选将/技能选项等原本走 HumanAgent 30 秒超时） */
   private chooserTimer!: HTMLElement;
@@ -262,6 +265,10 @@ export class Table {
     this.chooser = el('div', 'chooser');
     this.pointerLatch.clear();
     this.chooserBody = el('div', 'chooser-body');
+    this.chooserIdentity = el('div', 'chooser-identity');
+    this.chooserIdentity.id = 'chooserIdentity';
+    this.chooserIdentity.setAttribute('aria-label', '身份信息');
+    this.chooserIdentity.hidden = true;
     this.chooserTitle = el('div', 'title');
     this.chooserTimer = el('div', 'overlay-timer chooser-timer');
     this.chooserTimer.hidden = true;
@@ -287,7 +294,7 @@ export class Table {
     this.changeSetupButton.addEventListener('click', () => this.callbacks.onChangeSetup());
     this.restartRow.append(this.restartButton, this.changeSetupButton);
     // 内层 body 用 margin-block:auto 做安全居中：内容装得下时居中，溢出时从顶部开始可滚（不会把标题/首排顶出可滚区）
-    this.chooserBody.append(this.chooserTitle, this.chooserTimer, this.chooserRow, this.restartRow);
+    this.chooserBody.append(this.chooserIdentity, this.chooserTitle, this.chooserTimer, this.chooserRow, this.restartRow);
     this.chooser.append(this.chooserBody);
     stage.append(this.chooser);
 
@@ -599,7 +606,35 @@ export class Table {
   showChooser(model: ChooserModel, onPick: (value: string) => void): void {
     const display = model.timer;
     this.syncTimerNodes(display.countdownLabel ?? '', display.mode === 'finite' ? display.countdownMs : undefined);
+    this.syncChooserIdentity(model.identity);
     this.buildChooser(model.options, onPick, model.title, false);
+  }
+
+  /** 选将面板顶部身份摘要（phase48）：本人真实身份大徽章 + 公开主公；其余面板隐藏清空 */
+  private syncChooserIdentity(identity: ChooserIdentityModel | undefined): void {
+    if (!this.chooserIdentity) return;
+    this.chooserIdentity.textContent = '';
+    if (!identity) {
+      this.chooserIdentity.hidden = true;
+      return;
+    }
+    this.chooserIdentity.hidden = false;
+    const self = el('div', `chooser-id chooser-id-self role-${identity.self.role}`);
+    self.id = 'chooserSelfIdentity';
+    self.dataset.role = identity.self.role;
+    self.title = identity.self.title;
+    self.setAttribute('aria-label', identity.self.label);
+    const cap = el('span', 'ci-label');
+    cap.textContent = '你的身份：';
+    const val = el('span', 'ci-role');
+    val.textContent = identity.self.text;
+    self.append(cap, val);
+    const lord = el('div', `chooser-id chooser-id-lord${identity.lordIsSelf ? ' is-self' : ''}`);
+    lord.id = 'chooserLordIdentity';
+    lord.dataset.lordSeat = String(identity.lordSeat);
+    lord.textContent = identity.lordLabel;
+    lord.title = identity.lordIsSelf ? '主公：你（公开身份）' : `主公：${identity.lordName}（公开身份，所有人可见）`;
+    this.chooserIdentity.append(self, lord);
   }
 
   /** 选择面板 / 终局揭晓共用：普通选择项是真实 `<button>`（Tab/Enter/Space 可用），揭晓行只读 */
@@ -659,6 +694,7 @@ export class Table {
       this.chooserRow.append(node);
     });
     this.chooser.classList.toggle('reveal', reveal);
+    if (reveal) this.syncChooserIdentity(undefined);
     this.restartRow.hidden = !reveal;
     this.chooser.classList.add('open');
     if (reveal) this.tooltip?.hide();
@@ -721,6 +757,7 @@ export class Table {
 
   hideChooser(): void {
     this.onPick = null;
+    this.syncChooserIdentity(undefined);
     this.chooser.classList.remove('open');
     this.chooser.classList.remove('reveal');
     this.restartRow.hidden = true;
@@ -757,7 +794,18 @@ export class Table {
     const handnumText = document.createElement('span');
     handnum.append(handnumBack, handnumText);
     const name = el('div', 'nm');
-    name.textContent = player.name;
+    const nameText = el('span', 'nm-text');
+    nameText.textContent = player.name;
+    const idBadge = document.createElement('button');
+    idBadge.type = 'button';
+    idBadge.className = 'idbadge';
+    idBadge.dataset.seat = String(player.seat);
+    idBadge.addEventListener('click', (event) => {
+      // 徽章是独立控件：阻止冒泡到座位点击，选目标/出牌时点标记不会误选该座位
+      event.stopPropagation();
+      this.callbacks.onIdentityMark(player.seat);
+    });
+    name.append(nameText, idBadge);
     const ord = el('div', 'ord');
     const face = el('div', 'facebadge');
     const chain = el('div', 'chainbadge');
@@ -797,6 +845,28 @@ export class Table {
       tile.removeAttribute('title');
       const nameNode = tile.querySelector<HTMLElement>('.nm');
       if (nameNode) nameNode.title = seat.title ?? '';
+      const nameText = tile.querySelector<HTMLElement>('.nm-text');
+      if (nameText) nameText.textContent = seat.player.name;
+      const idBadge = tile.querySelector<HTMLButtonElement>('.idbadge');
+      if (idBadge) {
+        const ident = seat.identity;
+        idBadge.className = `idbadge kind-${ident.kind}${ident.role ? ` role-${ident.role}` : ''}${ident.mark ? ` mark mark-${ident.mark}` : ''}${ident.markable ? ' markable' : ''}`;
+        idBadge.textContent = ident.text;
+        idBadge.title = ident.title;
+        idBadge.setAttribute('aria-label', ident.ariaLabel);
+        idBadge.dataset.kind = ident.kind;
+        idBadge.dataset.mark = ident.mark ?? '';
+        idBadge.dataset.markable = ident.markable ? 'true' : 'false';
+        if (ident.markable) {
+          idBadge.disabled = false;
+          idBadge.removeAttribute('aria-disabled');
+          idBadge.tabIndex = 0;
+        } else {
+          idBadge.disabled = true;
+          idBadge.setAttribute('aria-disabled', 'true');
+          idBadge.tabIndex = -1;
+        }
+      }
       const ord = tile.querySelector<HTMLElement>('.ord');
       if (ord) ord.textContent = seat.ordinal ?? '';
       tile.classList.toggle('dim', !seat.player.alive);
@@ -835,14 +905,24 @@ export class Table {
         kingdom.src = seat.player.kingdom ? `/assets/image/kingdom/${seat.player.kingdom}.png` : '';
         kingdom.style.display = seat.player.kingdom ? '' : 'none';
       }
-      // 身份局的信息集：**主公是公开的**，其余身份只有本人知道。
-      // 所以这里只画「主公 / 未知」两种——具体是谁的身份牌一律不显示，
-      // 终局才由 `showReveal` 一次打开。
+      // 身份局的信息集（phase48）：主公公开、本人真实身份、阵亡/终局已揭晓者显示真相；
+      // 其余未公开对手由下方文字徽章显示中性「身份未知」与本地猜测，不再用与真相冲突的图标。
       const role = tile.querySelector<HTMLImageElement>('.role');
       if (role) {
-        const lord = seat.player.isLord;
-        role.src = ROLE_ICON(lord ? 'lord' : 'unknown');
-        role.alt = lord ? '主公' : '身份未知';
+        const ident = seat.identity;
+        if (ident.kind === 'lord') {
+          role.src = ROLE_ICON('lord');
+          role.alt = '主公';
+          role.style.display = '';
+        } else if (ident.kind === 'revealed') {
+          role.removeAttribute('src');
+          role.alt = '';
+          role.style.display = 'none';
+        } else {
+          role.src = ROLE_ICON('unknown');
+          role.alt = '身份未知';
+          role.style.display = '';
+        }
       }
       const hp = tile.querySelector<HTMLElement>('.hp');
       if (hp) renderPips(hp, seat.player.hp, seat.player.maxHp);
@@ -1034,7 +1114,22 @@ export class Table {
         ? activeElement.dataset.slotKey
         : undefined;
     this.infobar.textContent = '';
-    this.infobar.append(tag(`你的身份：${roleLabel(human.role ?? undefined)}`));
+    if (view.selfIdentity) {
+      const selfIdentity = view.selfIdentity;
+      const badge = el('div', `self-identity role-${selfIdentity.role}`);
+      badge.id = 'selfIdentity';
+      badge.dataset.role = selfIdentity.role;
+      badge.title = selfIdentity.title;
+      badge.setAttribute('aria-label', `${selfIdentity.label}（仅自己可见）`);
+      const cap = el('span', 'si-label');
+      cap.textContent = '你的身份：';
+      const val = el('span', 'si-role');
+      val.textContent = selfIdentity.text;
+      badge.append(cap, val);
+      this.infobar.append(badge);
+    } else {
+      this.infobar.append(tag(`你的身份：${roleLabel(human.role ?? undefined)}`));
+    }
     const hpNode = el('div', 'hp');
     renderPips(hpNode, human.hp, human.maxHp);
     const hpLine = el('div', 'line');

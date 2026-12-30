@@ -188,6 +188,7 @@ export class GameSession {
       scheduler: this.deps.scheduler,
       timer,
       room,
+      onBeforeOpen: () => this.outbox?.emitInitialIdentity(),
     });
     this.remote = remote;
     const players: Player[] = [];
@@ -206,7 +207,7 @@ export class GameSession {
       if (this.remote) this.remote.onAckAdvanced();
     };
     channel.pushDisplay({
-      v: 2,
+      v: 3,
       t: 'started',
       gameId: this.gameId,
       viewerSeat: humanSeat,
@@ -234,6 +235,9 @@ export class GameSession {
       this.onGameFailure(room, error);
       return;
     }
+    // 首个选将 ask 的 onBeforeOpen 已在挂起前同步推入 identity 投影（dependsOnSeq 包含它）；
+    // 此处再兜底一次（幂等）：即使首个选将不经人类询问，也保证选将前有权威身份投影。
+    this.outbox?.emitInitialIdentity();
     running.then(
       () => {
         if (this.stateValue === 'disposed' || this.room !== room) return;
@@ -257,8 +261,8 @@ export class GameSession {
     const name = error instanceof Error ? error.name : 'Error';
     this.deps.logError?.(`game ${this.gameId} failed: ${name}`);
     const channel = this.deps.channel;
-    channel.sendControl({ v: 2, t: 'error', code: 'INTERNAL', message: 'internal error' });
-    channel.sendControlFinal({ v: 2, t: 'bye', reason: 'protocol-error', message: 'internal error' });
+    channel.sendControl({ v: 3, t: 'error', code: 'INTERNAL', message: 'internal error' });
+    channel.sendControlFinal({ v: 3, t: 'bye', reason: 'protocol-error', message: 'internal error' });
     this.dispose();
     channel.closeTransport(CloseCode.policy, 'protocol-error');
   }

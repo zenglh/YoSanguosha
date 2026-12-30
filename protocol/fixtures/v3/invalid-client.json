@@ -1,0 +1,490 @@
+[
+  {
+    "name": "version-1",
+    "expected": "UNSUPPORTED_VERSION",
+    "frame": {
+      "v": 1,
+      "t": "start",
+      "setup": {
+        "mode": "1v1",
+        "timer": 30
+      }
+    }
+  },
+  {
+    "name": "missing-t",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3
+    }
+  },
+  {
+    "name": "unknown-t",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3,
+      "t": "snapshot"
+    }
+  },
+  {
+    "name": "hello-extra-key",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3,
+      "t": "hello",
+      "client": {
+        "kind": "web",
+        "version": "1"
+      },
+      "token": "abc",
+      "extra": true
+    }
+  },
+  {
+    "name": "hello-bad-client-kind",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3,
+      "t": "hello",
+      "client": {
+        "kind": "native",
+        "version": "1"
+      },
+      "token": "abc"
+    }
+  },
+  {
+    "name": "hello-token-empty",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3,
+      "t": "hello",
+      "client": {
+        "kind": "test",
+        "version": "1"
+      },
+      "token": ""
+    }
+  },
+  {
+    "name": "hello-token-too-long",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3,
+      "t": "hello",
+      "client": {
+        "kind": "test",
+        "version": "1"
+      },
+      "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  {
+    "name": "start-unknown-setup-key",
+    "expected": "INVALID_SETUP",
+    "frame": {
+      "v": 3,
+      "t": "start",
+      "setup": {
+        "mode": "1v1",
+        "timer": 30,
+        "players": 2
+      }
+    }
+  },
+  {
+    "name": "start-bad-mode",
+    "expected": "INVALID_SETUP",
+    "frame": {
+      "v": 3,
+      "t": "start",
+      "setup": {
+        "mode": "identity8",
+        "timer": 30
+      }
+    }
+  },
+  {
+    "name": "start-bad-timer",
+    "expected": "INVALID_SETUP",
+    "frame": {
+      "v": 3,
+      "t": "start",
+      "setup": {
+        "mode": "1v1",
+        "timer": 45
+      }
+    }
+  },
+  {
+    "name": "start-float-seed",
+    "expected": "INVALID_SETUP",
+    "frame": {
+      "v": 3,
+      "t": "start",
+      "setup": {
+        "mode": "1v1",
+        "timer": 30,
+        "seed": 1.5
+      }
+    }
+  },
+  {
+    "name": "start-bad-debug-players",
+    "expected": "INVALID_SETUP",
+    "frame": {
+      "v": 3,
+      "t": "start",
+      "setup": {
+        "mode": "identity5",
+        "timer": 30,
+        "debug": {
+          "players": 4
+        }
+      }
+    }
+  },
+  {
+    "name": "start-seat-string",
+    "expected": "INVALID_SETUP",
+    "frame": {
+      "v": 3,
+      "t": "start",
+      "setup": {
+        "mode": "1v1",
+        "timer": 30,
+        "debug": {
+          "seat": "1"
+        }
+      }
+    }
+  },
+  {
+    "name": "ack-negative",
+    "expected": "INVALID_ACK",
+    "frame": {
+      "v": 3,
+      "t": "ack",
+      "seq": -1
+    }
+  },
+  {
+    "name": "ack-float",
+    "expected": "INVALID_ACK",
+    "frame": {
+      "v": 3,
+      "t": "ack",
+      "seq": 1.5
+    }
+  },
+  {
+    "name": "cancel-bad-id",
+    "expected": "INVALID_MESSAGE",
+    "frame": {
+      "v": 3,
+      "t": "cancel",
+      "requestId": "p@1"
+    }
+  },
+  {
+    "name": "query-duplicate-selected",
+    "expected": "INVALID_QUERY",
+    "frame": {
+      "v": 3,
+      "t": "queryTargets",
+      "queryId": "q1",
+      "requestId": "p1",
+      "optionId": "c0",
+      "selectedSeats": [
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "name": "query-seat-out-of-range",
+    "expected": "INVALID_QUERY",
+    "frame": {
+      "v": 3,
+      "t": "queryTargets",
+      "queryId": "q1",
+      "requestId": "p1",
+      "optionId": "c0",
+      "selectedSeats": [
+        8
+      ]
+    }
+  },
+  {
+    "name": "query-bad-optionId",
+    "expected": "INVALID_QUERY",
+    "frame": {
+      "v": 3,
+      "t": "queryTargets",
+      "queryId": "q1",
+      "requestId": "p1",
+      "optionId": "c0@x",
+      "selectedSeats": []
+    }
+  },
+  {
+    "name": "answer-unknown-kind",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "resign"
+      }
+    }
+  },
+  {
+    "name": "answer-extra-top-level-card",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "card": {
+        "id": 1,
+        "objectName": "slash",
+        "suit": "spade",
+        "number": 7,
+        "type": "basic"
+      },
+      "answer": {
+        "kind": "pass"
+      }
+    }
+  },
+  {
+    "name": "answer-extra-inner-card",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "card",
+        "optionId": "c0",
+        "card": {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        }
+      }
+    }
+  },
+  {
+    "name": "answer-pass-extra-key",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "pass",
+        "value": true
+      }
+    }
+  },
+  {
+    "name": "answer-use-duplicate-targets",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "use",
+        "optionId": "c0",
+        "targetSeats": [
+          1,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-use-too-many-targets",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "use",
+        "optionId": "c0",
+        "targetSeats": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          0
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-use-seat-out-of-range",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "use",
+        "optionId": "c0",
+        "targetSeats": [
+          8
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-card-bad-optionId",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "card",
+        "optionId": "c0 with space"
+      }
+    }
+  },
+  {
+    "name": "answer-cards-duplicate",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "cards",
+        "optionIds": [
+          "c0",
+          "c0"
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-invoke-not-boolean",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "invoke",
+        "value": "yes"
+      }
+    }
+  },
+  {
+    "name": "answer-seat-out-of-range",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "seat",
+        "seat": 8
+      }
+    }
+  },
+  {
+    "name": "answer-seats-duplicate",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "seats",
+        "seats": [
+          1,
+          1
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-guanxing-duplicate-across-groups",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "guanxing",
+        "top": [
+          "c0"
+        ],
+        "bottom": [
+          "c0"
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-guanxing-bad-optionId",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "requestId": "p1",
+      "answer": {
+        "kind": "guanxing",
+        "top": [
+          "c0"
+        ],
+        "bottom": [
+          "bad id"
+        ]
+      }
+    }
+  },
+  {
+    "name": "answer-missing-requestId",
+    "expected": "INVALID_ANSWER",
+    "frame": {
+      "v": 3,
+      "t": "answer",
+      "answer": {
+        "kind": "pass"
+      }
+    }
+  },
+  {
+    "name": "hello-v1-unsupported",
+    "expected": "UNSUPPORTED_VERSION",
+    "frame": {
+      "v": 1,
+      "t": "hello",
+      "client": {
+        "kind": "web",
+        "version": "0.1.0"
+      },
+      "token": "abc"
+    }
+  },
+  {
+    "name": "version-2-unsupported",
+    "expected": "UNSUPPORTED_VERSION",
+    "frame": {
+      "v": 2,
+      "t": "leave"
+    }
+  }
+]

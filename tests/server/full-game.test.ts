@@ -118,8 +118,11 @@ function scanWirePrivacy(bot: ProtocolBot): { hiddenRoleStates: number; cardView
       }
       if (msg.prompt.kind === 'choose-card') expect(msg.prompt.view.panelTitle).toBe('选一张牌');
     }
-    if (msg.t === 'event') {
-      const state: ViewerState = msg.event.state;
+    // phase48：选将前 identity 帧与所有事件内嵌 ViewerState 走同一隐私白名单扫描
+    const scannedStates: ViewerState[] = [];
+    if (msg.t === 'event') scannedStates.push(msg.event.state);
+    else if (msg.t === 'identity') scannedStates.push(msg.state);
+    for (const state of scannedStates) {
       expect(Object.keys(state).sort()).toEqual(['hand', 'players', 'turnSeat', 'viewerAttackRange'].sort());
       expect(typeof state.viewerAttackRange).toBe('number');
       expect(state.players.length).toBeGreaterThanOrEqual(2);
@@ -180,7 +183,7 @@ function scanWirePrivacy(bot: ProtocolBot): { hiddenRoleStates: number; cardView
   return { hiddenRoleStates, cardViews, logs: bot.logs.length };
 }
 
-describe('真实引擎完整局（经 SessionHost + 协议 v2，只读 DTO bot）', () => {
+describe('真实引擎完整局（经 SessionHost + 协议 v3，只读 DTO bot）', () => {
   it('1v1 固定种子 seed=42：选将/出牌/响应/伤害/濒死/终局全部由真实引擎经协议跑完', async () => {
     const { result, bot } = await playServerGame({ mode: '1v1', seed: 42, timer: 30 });
     expect(result.outcome.revealedRoles.map((r) => r.seat)).toEqual([0, 1]);

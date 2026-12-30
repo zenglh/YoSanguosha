@@ -1,0 +1,24 @@
+{
+  "v": 3,
+  "t": "prompt",
+  "seq": 21,
+  "requestId": "p12",
+  "prompt": {
+    "kind": "invoke-skill",
+    "seat": 0,
+    "skill": "mystery_skill",
+    "hint": {},
+    "view": {
+      "banner": {
+        "text": "是否发动技能：【mystery_skill】？",
+        "tone": "act"
+      },
+      "cancelAllowed": true,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

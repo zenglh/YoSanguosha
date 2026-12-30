@@ -1,0 +1,8 @@
+{
+  "v": 3,
+  "t": "hello",
+  "protocol": 3,
+  "serverVersion": "sanguosha-server/0.1.0",
+  "connectionId": "c1",
+  "resumable": false
+}

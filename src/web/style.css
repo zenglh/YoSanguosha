@@ -715,3 +715,77 @@ aside.log .logbtn.pace[data-pace="fast"] { color:var(--accent); border-color:var
 .hand .c .suit-mark.tone-dark { color:#171008; }
 .hand .c.selected .suit-mark { background:linear-gradient(180deg, #fff5da, #f0dcae); }
 .hand .c.selectable:hover .suit-mark { background:linear-gradient(180deg, #fff7e2, #f3e1b8); }
+
+/* ══ phase48：身份可见性与本地身份标记 ══
+   官方公开（主公金印/已揭晓实心印章/本人身份大徽章）与本地猜测（虚线框 + 「标记：」+问号）严格区分；
+   徽章放在姓名行，不覆盖武将立绘、体力、判定/装备、手牌与技能按钮。
+   H48-01：角色色由 --role-* 变量单源驱动（tile revealed / self 看板 / chooser 面板共用）；
+   红/紫渐变整体压深，所有文字在渐变 0%..100% 采样均达 WCAG AA ≥4.5:1（小徽章非大文本）。 */
+:root {
+  --role-lord-top:#ffe7a8; --role-lord-bottom:#c8a45c; --role-lord-ink:#1a1208; --role-lord-edge:#ffe7a0;
+  --role-loyalist-top:#f1d98d; --role-loyalist-bottom:#c9a85e; --role-loyalist-ink:#241a08; --role-loyalist-edge:#ffe7a0;
+  --role-rebel-top:#8f2b21; --role-rebel-bottom:#5f1812; --role-rebel-ink:#fff6f2; --role-rebel-edge:#ffb3a6;
+  --role-renegade-top:#5a3fa0; --role-renegade-bottom:#3b2676; --role-renegade-ink:#ffffff; --role-renegade-edge:#d9c6ff;
+}
+.tile .nm { display:flex; align-items:center; justify-content:center; gap:calc(4px * var(--ui)); min-width:0; }
+.tile .nm-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tile .idbadge { flex:0 0 auto; appearance:none; -webkit-appearance:none; margin:0;
+                 padding:0 calc(4px * var(--ui)); max-width:100%; border-radius:999px;
+                 border:1px solid #6b6154; background:rgba(20,17,14,.9); color:#e8ddcd;
+                 font:inherit; font-size:clamp(10px, calc(10.5px * var(--ui)), 15px); line-height:1.35;
+                 font-weight:700; letter-spacing:.01em; white-space:nowrap; cursor:default; }
+.tile .idbadge:disabled { opacity:1; color:inherit; cursor:default; }
+.tile .idbadge.kind-lord { border-color:var(--role-lord-edge); color:var(--role-lord-ink); font-weight:800; letter-spacing:.08em;
+                           background:linear-gradient(180deg, var(--role-lord-top), var(--role-lord-bottom));
+                           box-shadow:0 0 0 1px rgba(255,224,160,.35), 0 1px 4px rgba(0,0,0,.5); }
+.tile .idbadge.kind-revealed { color:#fff6e6; border-color:#d8c7a4; font-weight:800;
+                               background:linear-gradient(180deg, #6f6250, #4b4033); }
+.tile .idbadge.kind-revealed.role-loyalist { color:var(--role-loyalist-ink); border-color:var(--role-loyalist-edge);
+                                             background:linear-gradient(180deg, var(--role-loyalist-top), var(--role-loyalist-bottom)); }
+.tile .idbadge.kind-revealed.role-rebel { color:var(--role-rebel-ink); border-color:var(--role-rebel-edge);
+                                           background:linear-gradient(180deg, var(--role-rebel-top), var(--role-rebel-bottom)); }
+.tile .idbadge.kind-revealed.role-renegade { color:var(--role-renegade-ink); border-color:var(--role-renegade-edge);
+                                              background:linear-gradient(180deg, var(--role-renegade-top), var(--role-renegade-bottom)); }
+.tile .idbadge.kind-hidden { border-style:solid; border-color:#7d7365; color:#e8ddcd; }
+.tile .idbadge.kind-hidden.markable { cursor:pointer; border-color:#9a8d79; color:#f0e6d2; }
+.tile .idbadge.kind-hidden.markable:hover { border-color:var(--accent); background:rgba(58,44,23,.96); color:#fff3d0; }
+.tile .idbadge.kind-hidden.markable:focus-visible { outline:3px solid #fff3d0; outline-offset:2px; }
+.tile .idbadge.kind-hidden.mark { border-style:dashed; border-width:2px; background:rgba(18,15,12,.94); }
+.tile .idbadge.kind-hidden.mark::before { content:"？"; font-weight:800; }
+.tile .idbadge.kind-hidden.mark-loyalist { color:#ffe08a; border-color:#e7c66a; }
+.tile .idbadge.kind-hidden.mark-rebel { color:#ff9b8c; border-color:#e06a5c; }
+.tile .idbadge.kind-hidden.mark-renegade { color:#d3b8ff; border-color:#a888ea; }
+.tile.dim { opacity:1; }
+.tile.dim .art, .tile.dim .nm-text, .tile.dim .ord { opacity:.5; }
+.tile.dim .idbadge { opacity:1; }
+
+/* 看板身份大徽章：紧邻武将/手牌区，远大于旧小字；真实身份仅自己可见。 */
+.infobar .self-identity { flex:0 0 auto; display:inline-flex; align-items:baseline; gap:calc(2px * var(--ui));
+                         padding:calc(2px * var(--ui)) calc(10px * var(--ui)); border-radius:calc(6px * var(--ui));
+                         border:2px solid #ffe7a0; font-weight:800; line-height:1.25; white-space:nowrap;
+                         box-shadow:0 2px 8px rgba(0,0,0,.45); }
+.self-identity .si-label { font-size:clamp(11px, calc(12px * var(--ui)), 18px); font-weight:700; letter-spacing:.04em; }
+.self-identity .si-role { font-size:clamp(16px, calc(19px * var(--ui)), 27px); font-weight:900; letter-spacing:.1em; }
+.self-identity.role-lord, .chooser-id-self.role-lord { color:var(--role-lord-ink); border-color:var(--role-lord-edge);
+                                                       background:linear-gradient(180deg, var(--role-lord-top), var(--role-lord-bottom)); }
+.self-identity.role-loyalist, .chooser-id-self.role-loyalist { color:var(--role-loyalist-ink); border-color:var(--role-loyalist-edge);
+                                                              background:linear-gradient(180deg, var(--role-loyalist-top), var(--role-loyalist-bottom)); }
+.self-identity.role-rebel, .chooser-id-self.role-rebel { color:var(--role-rebel-ink); border-color:var(--role-rebel-edge);
+                                                         background:linear-gradient(180deg, var(--role-rebel-top), var(--role-rebel-bottom)); }
+.self-identity.role-renegade, .chooser-id-self.role-renegade { color:var(--role-renegade-ink); border-color:var(--role-renegade-edge);
+                                                               background:linear-gradient(180deg, var(--role-renegade-top), var(--role-renegade-bottom)); }
+
+/* 选将面板顶部身份摘要：未选将时也清楚显示本人真实身份与公开主公。 */
+.chooser-identity { flex:0 0 auto; display:flex; flex-wrap:wrap; justify-content:center; align-items:center;
+                    gap:calc(8px * var(--ui)) calc(14px * var(--ui)); max-width:100%; }
+.chooser-identity[hidden] { display:none; }
+.chooser-id { display:inline-flex; align-items:baseline; gap:calc(2px * var(--ui)); max-width:100%;
+              padding:calc(4px * var(--ui)) calc(14px * var(--ui)); border-radius:calc(8px * var(--ui));
+              border:2px solid #ffe7a0; font-size:clamp(15px, calc(17px * var(--ui)), 24px); font-weight:800;
+              line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+              box-shadow:0 3px 12px rgba(0,0,0,.5); }
+.chooser-id-self .ci-label { font-size:clamp(11.5px, calc(12.5px * var(--ui)), 19px); font-weight:700; letter-spacing:.04em; }
+.chooser-id-self .ci-role { font-size:clamp(18px, calc(21px * var(--ui)), 30px); font-weight:900; letter-spacing:.1em; }
+.chooser-id-lord { color:var(--role-lord-ink); border-color:var(--role-lord-edge);
+                    background:linear-gradient(180deg, var(--role-lord-top), var(--role-lord-bottom)); font-weight:800; }
+.chooser-id-lord.is-self { box-shadow:0 0 0 2px rgba(255,224,160,.35), 0 3px 12px rgba(0,0,0,.5); }

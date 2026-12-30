@@ -1,7 +1,7 @@
 /**
- * 协议 v2 的纯 DTO 定义（phase46，规范见归档 phase46 的 protocol-v2.md 与主 spec protocol/wire-v2）。
- * 相对 v1 只补展示/结构化字段：SubcardView/subcardViews、距离与攻击范围、state-changed.motion、
- * judge-finished.verdict、PromptView 与显式 PlayCandidate.viewAs；答案/控制帧/计时语义不变。
+ * 协议 v3 的纯 DTO 定义（phase48；由 phase46 v2 展示字段演进而来，规范见主 spec protocol/wire-v3）。
+ * v3 在 v2 展示/结构化字段之上新增选将前权威投影帧 `identity`（ViewerState，只含观察者可见角色）；
+ * 答案/控制帧/计时语义不变。v1/v2 仅作冻结历史合同，不解析、不协商。
  * 只依赖 TypeScript 自身；不 import engine/ai/web/server/shared/Node/DOM。
  */
 
@@ -155,15 +155,15 @@ export type ClientCommand =
   | 'leave'
   | 'resume';
 
-export interface ClientHello { readonly v: 2; readonly t: 'hello'; readonly client: { readonly kind: 'web' | 'godot' | 'test'; readonly version: string }; readonly token: string; }
-export interface ClientStart { readonly v: 2; readonly t: 'start'; readonly setup: StartSetup; }
-export interface ClientAnswer { readonly v: 2; readonly t: 'answer'; readonly requestId: string; readonly answer: Answer; }
-export interface ClientCancel { readonly v: 2; readonly t: 'cancel'; readonly requestId: string; }
-export interface ClientAck { readonly v: 2; readonly t: 'ack'; readonly seq: number; }
-export interface ClientQueryTargets { readonly v: 2; readonly t: 'queryTargets'; readonly queryId: string; readonly requestId: string; readonly optionId: string; readonly selectedSeats: readonly number[]; }
-export interface ClientRestart { readonly v: 2; readonly t: 'restart'; }
-export interface ClientLeave { readonly v: 2; readonly t: 'leave'; }
-export interface ClientResume { readonly v: 2; readonly t: 'resume'; readonly resumeToken: string; }
+export interface ClientHello { readonly v: 3; readonly t: 'hello'; readonly client: { readonly kind: 'web' | 'godot' | 'test'; readonly version: string }; readonly token: string; }
+export interface ClientStart { readonly v: 3; readonly t: 'start'; readonly setup: StartSetup; }
+export interface ClientAnswer { readonly v: 3; readonly t: 'answer'; readonly requestId: string; readonly answer: Answer; }
+export interface ClientCancel { readonly v: 3; readonly t: 'cancel'; readonly requestId: string; }
+export interface ClientAck { readonly v: 3; readonly t: 'ack'; readonly seq: number; }
+export interface ClientQueryTargets { readonly v: 3; readonly t: 'queryTargets'; readonly queryId: string; readonly requestId: string; readonly optionId: string; readonly selectedSeats: readonly number[]; }
+export interface ClientRestart { readonly v: 3; readonly t: 'restart'; }
+export interface ClientLeave { readonly v: 3; readonly t: 'leave'; }
+export interface ClientResume { readonly v: 3; readonly t: 'resume'; readonly resumeToken: string; }
 
 export type ClientMessage =
   | ClientHello
@@ -464,15 +464,17 @@ export type PromptBody =
   | GuanxingPrompt;
 
 export type DisplayMessage =
-  | { readonly v: 2; readonly t: 'started'; readonly seq: number; readonly gameId: string; readonly viewerSeat: number; readonly setup: { readonly mode: GameMode; readonly timer: TimerPreset; readonly seatCount: number; readonly seed: number; readonly explicitSeed: boolean }; readonly players: readonly SeatRef[] }
-  | { readonly v: 2; readonly t: 'event'; readonly seq: number; readonly event: GameEvent }
-  | { readonly v: 2; readonly t: 'log'; readonly seq: number; readonly entries: readonly LogEntry[] }
-  | { readonly v: 2; readonly t: 'prompt'; readonly seq: number; readonly requestId: string; readonly prompt: PromptBody; readonly timer: PromptTimer }
-  | { readonly v: 2; readonly t: 'promptClosed'; readonly seq: number; readonly requestId: string; readonly reason: 'answered' | 'timeout' | 'cancelled' }
-  | { readonly v: 2; readonly t: 'gameOver'; readonly seq: number; readonly outcome: OutcomeView };
+  | { readonly v: 3; readonly t: 'identity'; readonly seq: number; readonly state: ViewerState }
+  | { readonly v: 3; readonly t: 'started'; readonly seq: number; readonly gameId: string; readonly viewerSeat: number; readonly setup: { readonly mode: GameMode; readonly timer: TimerPreset; readonly seatCount: number; readonly seed: number; readonly explicitSeed: boolean }; readonly players: readonly SeatRef[] }
+  | { readonly v: 3; readonly t: 'event'; readonly seq: number; readonly event: GameEvent }
+  | { readonly v: 3; readonly t: 'log'; readonly seq: number; readonly entries: readonly LogEntry[] }
+  | { readonly v: 3; readonly t: 'prompt'; readonly seq: number; readonly requestId: string; readonly prompt: PromptBody; readonly timer: PromptTimer }
+  | { readonly v: 3; readonly t: 'promptClosed'; readonly seq: number; readonly requestId: string; readonly reason: 'answered' | 'timeout' | 'cancelled' }
+  | { readonly v: 3; readonly t: 'gameOver'; readonly seq: number; readonly outcome: OutcomeView };
 
 /** 需要分配展示 seq 的帧：`seq` 由 ConnectionChannel 入队时写入。 */
 export type DisplayPayload =
+  | Omit<Extract<DisplayMessage, { t: 'identity' }>, 'seq'>
   | Omit<Extract<DisplayMessage, { t: 'started' }>, 'seq'>
   | Omit<Extract<DisplayMessage, { t: 'event' }>, 'seq'>
   | Omit<Extract<DisplayMessage, { t: 'log' }>, 'seq'>
@@ -482,12 +484,12 @@ export type DisplayPayload =
 
 export type ServerMessage =
   | DisplayMessage
-  | { readonly v: 2; readonly t: 'hello'; readonly protocol: 2; readonly serverVersion: string; readonly connectionId: string; readonly resumable: false }
-  | { readonly v: 2; readonly t: 'targets'; readonly queryId: string; readonly requestId: string; readonly optionId: string; readonly legalSeats: readonly number[] }
-  | { readonly v: 2; readonly t: 'error'; readonly code: ErrorCode; readonly message: string; readonly ref?: ErrorRef }
-  | { readonly v: 2; readonly t: 'bye'; readonly reason: ByeReason; readonly message?: string };
+  | { readonly v: 3; readonly t: 'hello'; readonly protocol: 3; readonly serverVersion: string; readonly connectionId: string; readonly resumable: false }
+  | { readonly v: 3; readonly t: 'targets'; readonly queryId: string; readonly requestId: string; readonly optionId: string; readonly legalSeats: readonly number[] }
+  | { readonly v: 3; readonly t: 'error'; readonly code: ErrorCode; readonly message: string; readonly ref?: ErrorRef }
+  | { readonly v: 3; readonly t: 'bye'; readonly reason: ByeReason; readonly message?: string };
 
-export const PROTOCOL_VERSION = 2 as const;
+export const PROTOCOL_VERSION = 3 as const;
 
 export const ERROR_CODES: readonly ErrorCode[] = [
   'UNSUPPORTED_VERSION',

@@ -36,11 +36,11 @@ const CLIENT_FIXTURES = [
   'start-debug',
 ];
 
-describe('web protocol fixtures v2 · 冻结形状消费（真实 parseServerMessage/parseClientMessage）', () => {
-  it('53 个合法 fixture = 20 客户端 + 33 服务端？逐一由真实守卫分类，往返不丢字段；非法清单全部按 expected 拒绝', () => {
+describe('web protocol fixtures v3 · 冻结形状消费（真实 parseServerMessage/parseClientMessage）', () => {
+  it('54 个合法 fixture = 20 客户端 + 34 服务端？逐一由真实守卫分类，往返不丢字段；非法清单全部按 expected 拒绝', () => {
     const names = fixtureNames();
     const legal = names.filter((name) => name !== 'invalid-client' && name !== 'invalid-server');
-    expect(legal).toHaveLength(53);
+    expect(legal).toHaveLength(54);
     const clientNames: string[] = [];
     const serverNames: string[] = [];
     for (const name of legal) {
@@ -62,10 +62,10 @@ describe('web protocol fixtures v2 · 冻结形状消费（真实 parseServerMes
       throw new Error(`fixture ${name} rejected by both parsers: server=${asServer.code} ${asServer.message}; client=${asClient.code} ${asClient.message}`);
     }
     expect(clientNames.sort()).toEqual([...CLIENT_FIXTURES].sort());
-    // 服务端合法 fixture 33 个：hello-server/started/event*/log/prompt*/promptClosed/gameOver/targets/error/bye
-    expect(serverNames).toHaveLength(33);
+    // 服务端合法 fixture 34 个：hello-server/identity/started/event*/log/prompt*/promptClosed/gameOver/targets/error/bye
+    expect(serverNames).toHaveLength(34);
     for (const expected of [
-      'hello-server', 'started', 'event', 'event-card-used-virtual', 'event-judge-finished', 'log', 'promptClosed',
+      'hello-server', 'identity', 'started', 'event', 'event-card-used-virtual', 'event-judge-finished', 'log', 'promptClosed',
       'gameOver', 'targets', 'error', 'bye',
       'prompt-choice', 'prompt-choose-card', 'prompt-choose-player', 'prompt-choose-players', 'prompt-discard',
       'prompt-guanxing', 'prompt-invoke-skill', 'prompt-invoke-unknown', 'prompt-play', 'prompt-respond-card',
@@ -73,11 +73,11 @@ describe('web protocol fixtures v2 · 冻结形状消费（真实 parseServerMes
     ]) {
       expect(serverNames).toContain(expected);
     }
-    // 非法服务端清单 93 条、客户端 35 条：逐条由对应守卫按 expected 错误码拒绝
+    // 非法服务端清单 102 条、客户端 36 条：逐条由对应守卫按 expected 错误码拒绝
     const invalidClient = rawFixture('invalid-client') as unknown as { name: string; expected: string; frame: unknown }[];
     const invalidServer = rawFixture('invalid-server') as unknown as { name: string; expected: string; frame: unknown }[];
-    expect(invalidClient).toHaveLength(35);
-    expect(invalidServer).toHaveLength(93);
+    expect(invalidClient).toHaveLength(36);
+    expect(invalidServer).toHaveLength(102);
     for (const entry of invalidClient) {
       const result = parseClientMessage(entry.frame);
       expect(result.ok, `invalid-client ${entry.name}`).toBe(false);
@@ -139,11 +139,11 @@ describe('web protocol fixtures v2 · 冻结形状消费（真实 parseServerMes
   it('客户端合法 fixture 直接发送形状可经 parseClientMessage；store 初始状态与事件/提示帧形状对齐', () => {
     for (const name of CLIENT_FIXTURES) {
       const message = parseClientFixture(name);
-      expect(message.v).toBe(2);
+      expect(message.v).toBe(3);
       expect(parseClientMessage(message).ok).toBe(true);
     }
     const start = parseClientFixture('start.json');
-    expect(start).toEqual({ v: 2, t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
+    expect(start).toEqual({ v: 3, t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     const state = createClientState();
     expect(state.connection).toEqual({ epoch: 0, phase: 'idle' });
     expect(state.wire).toEqual({ lastQueuedSeq: 0, appliedSeq: 0, ackedSeq: 0 });

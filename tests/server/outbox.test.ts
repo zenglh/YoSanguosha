@@ -384,8 +384,8 @@ describe('OutboxPresenter：同步冻结、非阻塞、GameStart 门控、切面
     const returned = outbox.onNotify(Notify.GameStart, gameStartPayload);
     expect(returned).toBeUndefined();
     expect(capture.frames.map((f) => f.t)).toEqual(['event', 'log']);
-    expect(capture.frames[0]).toMatchObject({ v: 2, t: 'event', seq: 1, event: { kind: 'game-started' } });
-    expect(capture.frames[1]).toMatchObject({ v: 2, t: 'log', seq: 2 });
+    expect(capture.frames[0]).toMatchObject({ v: 3, t: 'event', seq: 1, event: { kind: 'game-started' } });
+    expect(capture.frames[1]).toMatchObject({ v: 3, t: 'log', seq: 2 });
     expect((capture.frames[1]!.entries as unknown[]).length).toBeGreaterThan(0);
     const firstState = (capture.frames[0]!.event as { state: ViewerState }).state;
     expect(Object.keys(firstState).sort()).toEqual(['hand', 'players', 'turnSeat', 'viewerAttackRange']);

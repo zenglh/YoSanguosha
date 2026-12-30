@@ -1,0 +1,57 @@
+{
+  "v": 3,
+  "t": "prompt",
+  "seq": 13,
+  "requestId": "p4",
+  "prompt": {
+    "kind": "select-cards",
+    "seat": 0,
+    "reason": "pindian",
+    "options": [
+      {
+        "optionId": "c0",
+        "card": {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        }
+      },
+      {
+        "optionId": "c1",
+        "card": {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      }
+    ],
+    "min": 1,
+    "max": 1,
+    "purpose": "cost",
+    "forced": true,
+    "hint": {
+      "skill": "tianyi",
+      "role": "target",
+      "target": {
+        "kind": "seat",
+        "seat": 1
+      }
+    },
+    "view": {
+      "banner": {
+        "text": "【拼点】：请选择一张手牌亮出拼点（必须亮出一张）（选好后点确定；不可取消，超时将由系统按最优顺序自动选择）",
+        "tone": "act"
+      },
+      "cancelAllowed": false,
+      "singleClick": false
+    }
+  },
+  "timer": {
+    "mode": "finite",
+    "timeoutMs": 30000
+  }
+}

@@ -27,6 +27,7 @@ export class OutboxPresenter implements Presenter {
   private started = false;
   private ended = false;
   private disposed = false;
+  private identitySent = false;
 
   constructor(private readonly channel: ConnectionChannel) {}
 
@@ -36,6 +37,7 @@ export class OutboxPresenter implements Presenter {
     this.turnSeat = null;
     this.started = false;
     this.ended = false;
+    this.identitySent = false;
   }
 
   detach(): void {
@@ -53,6 +55,20 @@ export class OutboxPresenter implements Presenter {
     return this.ended;
   }
 
+  /**
+   * 选将前身份投影（phase48 v3）：角色分配已完成、`GameStart` 尚未通知时推一次 `identity` 帧。
+   * 只走 `projectViewer` 共用白名单：本人、主公与已阵亡者可见角色，其余为 null；不发日志、不进引擎。
+   */
+  emitInitialIdentity(): void {
+    const world = this.world;
+    if (this.disposed || !world || this.started || this.ended || this.identitySent) return;
+    if (!world.room.players.some((player) => player.role !== undefined)) return;
+    this.identitySent = true;
+    this.turnSeat = null;
+    const state = projectViewer({ room: world.room, humanSeat: world.viewerSeat, turnSeat: null }, world.viewerSeat);
+    this.channel.pushDisplay({ v: 3, t: 'identity', state });
+  }
+
   onNotify(type: Notify, payload: unknown): void {
     const world = this.world;
     if (this.disposed || !world || this.ended) return;
@@ -65,8 +81,8 @@ export class OutboxPresenter implements Presenter {
       const state = this.project(world);
       const event = normalizeGameEvent(type, payload, state, (id) => world.room.getCard(id));
       const entries = this.log(type, payload, world);
-      if (event) this.channel.pushDisplay({ v: 2, t: 'event', event });
-      if (entries.length > 0) this.channel.pushDisplay({ v: 2, t: 'log', entries });
+      if (event) this.channel.pushDisplay({ v: 3, t: 'event', event });
+      if (entries.length > 0) this.channel.pushDisplay({ v: 3, t: 'log', entries });
       return;
     }
 
@@ -74,8 +90,8 @@ export class OutboxPresenter implements Presenter {
       this.ended = true;
       const outcome = buildOutcome(payload, world.room);
       const entries = this.log(type, payload, world);
-      this.channel.pushDisplay({ v: 2, t: 'gameOver', outcome });
-      if (entries.length > 0) this.channel.pushDisplay({ v: 2, t: 'log', entries });
+      this.channel.pushDisplay({ v: 3, t: 'gameOver', outcome });
+      if (entries.length > 0) this.channel.pushDisplay({ v: 3, t: 'log', entries });
       return;
     }
 
@@ -88,8 +104,8 @@ export class OutboxPresenter implements Presenter {
     const event = normalizeGameEvent(type, payload, state, (id) => world.room.getCard(id));
     if (!event) return;
     const entries = this.log(type, payload, world);
-    this.channel.pushDisplay({ v: 2, t: 'event', event });
-    if (entries.length > 0) this.channel.pushDisplay({ v: 2, t: 'log', entries });
+    this.channel.pushDisplay({ v: 3, t: 'event', event });
+    if (entries.length > 0) this.channel.pushDisplay({ v: 3, t: 'log', entries });
   }
 
   private project(world: OutboxWorld): ViewerState {

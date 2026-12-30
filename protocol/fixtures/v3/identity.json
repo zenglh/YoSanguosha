@@ -1,0 +1,53 @@
+{
+  "v": 3,
+  "t": "identity",
+  "seq": 2,
+  "state": {
+    "turnSeat": null,
+    "players": [
+      {
+        "seat": 0,
+        "name": "电脑0",
+        "controller": "ai",
+        "generalId": null,
+        "kingdom": null,
+        "hp": 4,
+        "maxHp": 4,
+        "alive": true,
+        "dying": false,
+        "faceDown": false,
+        "chained": false,
+        "phase": "notActive",
+        "handCount": 0,
+        "equips": [],
+        "judgeZone": [],
+        "buqu": [],
+        "role": "lord",
+        "isLord": true,
+        "distanceFromViewer": 1
+      },
+      {
+        "seat": 1,
+        "name": "你",
+        "controller": "human",
+        "generalId": null,
+        "kingdom": null,
+        "hp": 4,
+        "maxHp": 4,
+        "alive": true,
+        "dying": false,
+        "faceDown": false,
+        "chained": false,
+        "phase": "notActive",
+        "handCount": 0,
+        "equips": [],
+        "judgeZone": [],
+        "buqu": [],
+        "role": "rebel",
+        "isLord": false
+      }
+    ],
+    "hand": [],
+    "viewerAttackRange": 1
+  }
+}

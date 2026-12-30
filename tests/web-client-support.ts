@@ -9,7 +9,7 @@ import {
 import { createClientState, reduceClient, type ClientState } from '../src/web/client/store';
 
 /**
- * phase46 B 测试夹具：直接读 `protocol/fixtures/v2/*.json`，经真实 `parseServerMessage` /
+ * phase46 B 测试夹具：直接读 `protocol/fixtures/v3/*.json`，经真实 `parseServerMessage` /
  * `parseClientMessage` 守卫；只用副本调整 seq/少量字段以拼成连贯会话，不手写第二套宽松 DTO。
  */
 
@@ -26,7 +26,7 @@ export function l(value: unknown): unknown[] {
   return value as unknown[];
 }
 
-const rawModules = import.meta.glob('../protocol/fixtures/v2/*.json', { eager: true }) as Record<string, unknown>;
+const rawModules = import.meta.glob('../protocol/fixtures/v3/*.json', { eager: true }) as Record<string, unknown>;
 
 function moduleValue(mod: unknown): unknown {
   if (typeof mod === 'object' && mod !== null && 'default' in (mod as Record<string, unknown>)) {

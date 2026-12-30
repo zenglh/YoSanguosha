@@ -64,6 +64,11 @@ export interface RemoteHumanAgentDeps {
   /** 已按开局时限算好的 prompt timer（finite 30000/60000/120000 或 unlimited） */
   readonly timer: PromptTimer;
   readonly room: Room;
+  /**
+   * 每个新询问创建前回调（phase48）：GameSession 用它把选将前权威 `identity` 投影先入队，
+   * 使首个 prompt 的 dependsOnSeq 包含该帧（先渲染/确认身份，再释放选将询问）。
+   */
+  readonly onBeforeOpen?: () => void;
 }
 
 export type RemoteHandleResult = { ok: true } | { ok: false; code: 'STALE_REQUEST' | 'INVALID_ANSWER' };
@@ -600,6 +605,7 @@ export class RemoteHumanAgent implements Agent {
   ): Promise<T> {
     if (this.disposed) return Promise.reject(new SessionCancelledError());
     if (this.active) throw new Error(`RemoteHumanAgent: 已有未完成询问 ${this.active.requestId}，不能再发起 ${kind}`);
+    this.deps.onBeforeOpen?.();
     const requestId = this.deps.channel.nextRequestId();
     const dependsOnSeq = this.deps.channel.lastAssignedSeq;
     return new Promise<T>((resolve, reject) => {
@@ -633,7 +639,7 @@ export class RemoteHumanAgent implements Agent {
       pending.deadlineAt = this.deps.clock.now() + timer.timeoutMs;
       pending.timer = this.deps.scheduler.setTimeout(() => this.onTimeout(pending), timer.timeoutMs);
     }
-    channel.pushDisplay({ v: 2, t: 'prompt', requestId: pending.requestId, prompt: pending.prompt, timer });
+    channel.pushDisplay({ v: 3, t: 'prompt', requestId: pending.requestId, prompt: pending.prompt, timer });
   }
 
   private expired(pending: Pending): boolean {
@@ -652,7 +658,7 @@ export class RemoteHumanAgent implements Agent {
     this.clearTimer(pending);
     if (this.active === pending) this.active = null;
     if (!this.disposed) {
-      this.deps.channel.pushDisplay({ v: 2, t: 'promptClosed', requestId: pending.requestId, reason });
+      this.deps.channel.pushDisplay({ v: 3, t: 'promptClosed', requestId: pending.requestId, reason });
     }
     pending.resolve(value);
   }

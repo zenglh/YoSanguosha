@@ -1,0 +1,104 @@
+{
+  "v": 3,
+  "t": "event",
+  "seq": 31,
+  "event": {
+    "kind": "state-changed",
+    "motion": "grace-distribution",
+    "state": {
+      "turnSeat": 0,
+      "players": [
+        {
+          "seat": 0,
+          "name": "你",
+          "controller": "human",
+          "generalId": "caocao",
+          "kingdom": "wei",
+          "hp": 4,
+          "maxHp": 4,
+          "alive": true,
+          "dying": false,
+          "faceDown": false,
+          "chained": false,
+          "phase": "start",
+          "handCount": 2,
+          "equips": [
+            {
+              "slot": "weapon",
+              "card": {
+                "id": 21,
+                "objectName": "Crossbow",
+                "suit": "club",
+                "number": 1,
+                "type": "equip"
+              }
+            }
+          ],
+          "judgeZone": [
+            {
+              "id": -9,
+              "objectName": "supply_shortage",
+              "suit": "club",
+              "number": 10,
+              "type": "trick",
+              "subcards": [
+                41
+              ],
+              "subcardViews": [
+                {
+                  "id": 41,
+                  "objectName": "slash",
+                  "suit": "club",
+                  "number": 10,
+                  "type": "basic"
+                }
+              ],
+              "viewAsSkill": "duanliang"
+            }
+          ],
+          "buqu": [],
+          "role": "lord",
+          "isLord": true
+        },
+        {
+          "seat": 1,
+          "name": "电脑1",
+          "controller": "ai",
+          "generalId": "liubei",
+          "kingdom": "shu",
+          "hp": 4,
+          "maxHp": 4,
+          "alive": true,
+          "dying": false,
+          "faceDown": false,
+          "chained": false,
+          "phase": "notActive",
+          "handCount": 4,
+          "equips": [],
+          "judgeZone": [],
+          "buqu": [],
+          "role": null,
+          "isLord": false,
+          "distanceFromViewer": 1
+        }
+      ],
+      "hand": [
+        {
+          "id": 1,
+          "objectName": "slash",
+          "suit": "spade",
+          "number": 7,
+          "type": "basic"
+        },
+        {
+          "id": 2,
+          "objectName": "jink",
+          "suit": "heart",
+          "number": 2,
+          "type": "basic"
+        }
+      ],
+      "viewerAttackRange": 1
+    }
+  }
+}

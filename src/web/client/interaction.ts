@@ -288,7 +288,7 @@ export class InteractionController {
       play: { ...this.state.play, optionId, targets: [...targets], pendingQuery, targetResult: undefined },
     };
     this.options.send({
-      v: 2,
+      v: 3,
       t: 'queryTargets',
       queryId,
       requestId: active.requestId,

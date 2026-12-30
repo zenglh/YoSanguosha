@@ -15,7 +15,7 @@ async function helloClient(connect: ReturnType<typeof createMemoryHost>['connect
   const parsed = parseServerMessage(hello);
   expect(parsed.ok).toBe(true);
   if (parsed.ok && parsed.value.t === 'hello') {
-    expect(parsed.value.protocol).toBe(2);
+    expect(parsed.value.protocol).toBe(3);
     expect(parsed.value.resumable).toBe(false);
     expect(parsed.value.serverVersion.length).toBeGreaterThan(0);
     expect(parsed.value.connectionId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
@@ -254,8 +254,12 @@ describe('SessionHost 配额与 TTL（fake clock）', () => {
     const client = await helloClient(connect);
     client.send({ t: 'start', setup: { mode: '1v1', timer: 'unlimited', seed: 42 } });
     const started = await client.waitForType('started');
-    client.ack(Number(started.seq));
+    const identity = await client.waitForType('identity');
+    expect(identity.seq).toBe(Number(started.seq) + 1);
+    expect(client.frames.filter((f) => f.t === 'prompt')).toHaveLength(0);
+    client.ack(Number(identity.seq));
     const prompt = await client.waitForType('prompt');
+    expect(prompt.seq).toBe(Number(identity.seq) + 1);
     expect(prompt.timer).toEqual({ mode: 'unlimited' });
     expect(clock.activeTimerCount).toBe(0);
     for (let i = 0; i < 20; i += 1) clock.advance(1_000_000);
@@ -346,21 +350,29 @@ describe('SessionHost 入站控制语义：start 校验/ack/resume/not-started',
     client.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     const started = await client.waitForType('started');
     expect(started.seq).toBe(1);
-    // 未 ack：无 prompt、无 timer
+    // phase48：选将前权威身份投影 seq2（先于选将 prompt）；未 ack：无 prompt、无 timer
+    const identity = await client.waitForType('identity');
+    expect(identity.seq).toBe(2);
     expect(client.frames.filter((f) => f.t === 'prompt')).toHaveLength(0);
     expect(clock.activeTimerCount).toBe(0);
     client.ack(0);
     expect(await client.waitForType('error')).toMatchObject({ code: 'INVALID_ACK', ref: { command: 'ack' } });
-    client.ack(5);
+    client.ack(6);
     expect(await client.waitForType('error')).toMatchObject({ code: 'INVALID_ACK', ref: { command: 'ack' } });
     client.send({ t: 'ack', seq: -1 });
     expect(await client.waitForType('error')).toMatchObject({ code: 'INVALID_ACK', ref: { command: 'ack' } });
     expect(client.frames.filter((f) => f.t === 'prompt')).toHaveLength(0);
     expect(clock.activeTimerCount).toBe(0);
     expect(client.closed).toBeNull();
+    // ack 到 started 尚未覆盖 identity：仍不释放 prompt、不启动 timer
     client.ack(1);
+    await flush();
+    expect(client.frames.filter((f) => f.t === 'prompt')).toHaveLength(0);
+    expect(clock.activeTimerCount).toBe(0);
+    // ack 覆盖 identity(seq2) 才释放选将 prompt(seq3) 并启动权威计时
+    client.ack(2);
     const prompt = await client.waitForType('prompt');
-    expect(prompt).toMatchObject({ seq: 2, requestId: 'p1', timer: { mode: 'finite', timeoutMs: 30000 } });
+    expect(prompt).toMatchObject({ seq: 3, requestId: 'p1', timer: { mode: 'finite', timeoutMs: 30000 } });
     expect((prompt.prompt as PromptBody).kind).toBe('choice');
     expect((prompt.prompt as PromptBody).seat).toBe(0);
     expect(prompt.prompt).toMatchObject({ skill: 'general-selection' });
@@ -368,6 +380,7 @@ describe('SessionHost 入站控制语义：start 校验/ack/resume/not-started',
     // 重复/更小/相同 ack 幂等无错误
     client.ack(1);
     client.ack(2);
+    client.ack(3);
     await flush();
     expect(client.frames.filter((f) => f.t === 'error')).toHaveLength(3);
     expect(client.frames.filter((f) => f.t === 'prompt')).toHaveLength(1);
@@ -512,8 +525,11 @@ describe('SessionHost 断线/离开清理与并发隔离', () => {
     const client = await helloClient(connect);
     client.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     const started = await client.waitForType('started');
-    client.ack(Number(started.seq));
+    const identity = await client.waitForType('identity');
+    expect(identity.seq).toBe(Number(started.seq) + 1);
+    client.ack(Number(identity.seq));
     const prompt = await client.waitForType('prompt');
+    expect(prompt.seq).toBe(Number(identity.seq) + 1);
     expect(prompt.timer).toEqual({ mode: 'finite', timeoutMs: 30000 });
     expect(clock.pendingDelays()).toEqual([30000]);
     const framesBefore = client.frames.length;
@@ -529,7 +545,9 @@ describe('SessionHost 断线/离开清理与并发隔离', () => {
     next.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     const s2 = await next.waitForType('started');
     expect(s2.gameId).not.toBe(started.gameId);
-    next.ack(Number(s2.seq));
+    const identity2 = await next.waitForType('identity');
+    expect(identity2.seq).toBe(Number(s2.seq) + 1);
+    next.ack(Number(identity2.seq));
     expect((await next.waitForType('prompt')).requestId).toBe('p1'); // 每连接自己的 requestId 计数
     next.disconnect();
     await flush();
@@ -560,9 +578,11 @@ describe('SessionHost 断线/离开清理与并发隔离', () => {
 
     const active = await helloClient(connect);
     active.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
-    const started = await active.waitForType('started');
-    active.ack(Number(started.seq));
-    await active.waitForType('prompt');
+    await active.waitForType('started');
+    const identity = await active.waitForType('identity');
+    active.ack(Number(identity.seq));
+    const prompt = await active.waitForType('prompt');
+    expect(prompt.seq).toBe(Number(identity.seq) + 1);
     expect(clock.activeTimerCount).toBe(1);
     active.send({ t: 'leave' });
     expect(await active.waitForType('bye')).toMatchObject({ reason: 'left' });
@@ -642,7 +662,9 @@ describe('SessionHost 断线/离开清理与并发隔离', () => {
     b.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     a.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     const startedA = await a.waitForType('started');
-    a.ack(Number(startedA.seq));
+    const identityA = await a.waitForType('identity');
+    expect(identityA.seq).toBe(Number(startedA.seq) + 1);
+    a.ack(Number(identityA.seq));
     await a.waitForType('prompt');
     expect(clock.pendingDelays()).toContain(30000);
     const aFrames = a.frames.length;
@@ -663,8 +685,8 @@ describe('SessionHost 断线/离开清理与并发隔离', () => {
 describe('SessionHost 慢消费者有界背压（可注入小配额）', () => {
   async function overflowCase(hostOptions: { maxOutboxFrames?: number; maxOutboxBytes?: number }): Promise<void> {
     const { host, connect, clock } = createMemoryHost(hostOptions);
-    // 帧序：server hello(1) → started(2) → prompt p1(3) 可送达；之后传输层阻塞
-    const client = connect({ acceptFirst: 3 });
+    // 帧序：server hello(1) → started(2) → identity(3) → prompt p1(4) 可送达；之后传输层阻塞
+    const client = connect({ acceptFirst: 4 });
     client.hello();
     await client.waitForType('hello');
     const bot = new ProtocolBot(client, {});
@@ -672,7 +694,7 @@ describe('SessionHost 慢消费者有界背压（可注入小配额）', () => {
     client.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     await expect(game).rejects.toThrow(/closed/);
     expect(client.closed).toEqual({ code: 1008, reason: 'slow-consumer' });
-    expect(client.frames).toHaveLength(3); // 阻塞后不再收到任何帧
+    expect(client.frames).toHaveLength(4); // 阻塞后不再收到任何帧
     expect(host.connectionCount).toBe(0);
     await flush();
     expect(clock.activeTimerCount).toBe(0);

@@ -163,7 +163,7 @@ describe('startLoopbackServer：loopback 绑定、令牌与健康检查', () => 
     expect(health.headers['content-type']).toContain('application/json');
     expect(health.headers['cache-control']).toBe('no-store');
     expect(health.headers['access-control-allow-origin']).toBeUndefined();
-    expect(JSON.parse(health.body.toString('utf8'))).toMatchObject({ status: 'ok', protocol: 2 });
+    expect(JSON.parse(health.body.toString('utf8'))).toMatchObject({ status: 'ok', protocol: 3 });
     expect(health.body.toString('utf8')).not.toContain(a.token);
   });
 
@@ -325,7 +325,7 @@ describe('真实 loopback WebSocket：令牌/Origin/Host/帧限制/完整对局/
       expect(raw).not.toContain(server.token);
       expect(parseServerMessage(JSON.parse(raw)).ok).toBe(true);
     }
-    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 2, resumable: false });
+    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 3, resumable: false });
     ws.close();
     await transport.waitClosed();
     await waitUntil(() => server.host.connectionCount === 0);
@@ -510,8 +510,11 @@ describe('真实 loopback WebSocket：令牌/Origin/Host/帧限制/完整对局/
     expect((await transport.waitFor((f) => f.t === 'hello')).t).toBe('hello');
     transport.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
     const started = await transport.waitFor((f) => f.t === 'started');
-    transport.ack(Number(started.seq));
+    const identity = await transport.waitFor((f) => f.t === 'identity');
+    expect(identity.seq).toBe(Number(started.seq) + 1);
+    transport.ack(Number(identity.seq));
     const prompt = await transport.waitFor((f) => f.t === 'prompt');
+    expect(prompt.seq).toBe(Number(identity.seq) + 1);
     expect(prompt.timer).toEqual({ mode: 'finite', timeoutMs: 30000 });
     expect(clock.activeTimerCount).toBe(1);
     ws.terminate();
@@ -538,16 +541,18 @@ describe('真实 loopback WebSocket：令牌/Origin/Host/帧限制/完整对局/
     finite.transport.send(helloFrame(server.token));
     await finite.transport.waitFor((f) => f.t === 'hello');
     finite.transport.send({ t: 'start', setup: { mode: '1v1', timer: 30, seed: 42 } });
-    const s1 = await finite.transport.waitFor((f) => f.t === 'started');
-    finite.transport.ack(Number(s1.seq));
+    await finite.transport.waitFor((f) => f.t === 'started');
+    const id1 = await finite.transport.waitFor((f) => f.t === 'identity');
+    finite.transport.ack(Number(id1.seq));
     await finite.transport.waitFor((f) => f.t === 'prompt');
 
     const unlimited = await openNodeWs(wsUrl(server), { headers: { Origin: server.origin } });
     unlimited.transport.send(helloFrame(server.token));
     await unlimited.transport.waitFor((f) => f.t === 'hello');
     unlimited.transport.send({ t: 'start', setup: { mode: '1v1', timer: 'unlimited', seed: 43 } });
-    const s2 = await unlimited.transport.waitFor((f) => f.t === 'started');
-    unlimited.transport.ack(Number(s2.seq));
+    await unlimited.transport.waitFor((f) => f.t === 'started');
+    const id2 = await unlimited.transport.waitFor((f) => f.t === 'identity');
+    unlimited.transport.ack(Number(id2.seq));
     await unlimited.transport.waitFor((f) => f.t === 'prompt');
 
     const silent = await openNodeWs(wsUrl(server), { headers: { Origin: server.origin } });

@@ -1,0 +1,15 @@
+{
+  "v": 3,
+  "t": "answer",
+  "requestId": "p9",
+  "answer": {
+    "kind": "guanxing",
+    "top": [
+      "c2",
+      "c0"
+    ],
+    "bottom": [
+      "c1"
+    ]
+  }
+}

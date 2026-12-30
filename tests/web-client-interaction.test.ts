@@ -113,7 +113,7 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
     h.controller.confirm();
     expect(h.answers()).toEqual([
-      { v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c1', targetSeats: [] } },
+      { v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c1', targetSeats: [] } },
     ]);
     expect(h.controller.getState().submitting).toBe(true);
     // 双提交/再点/取消都忽略
@@ -154,7 +154,7 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     h.controller.clickCard(1);
     expect(h.controller.getState().play.optionId).toBe('c1');
     expect(h.queries()).toEqual([
-      { v: 2, t: 'queryTargets', queryId: 'q1', requestId: 'p1', optionId: 'c1', selectedSeats: [] },
+      { v: 3, t: 'queryTargets', queryId: 'q1', requestId: 'p1', optionId: 'c1', selectedSeats: [] },
     ]);
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
     // pending 时点座位无效
@@ -173,7 +173,7 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     h.controller.clickSeat(0); // 不在合法下一目标
     expect(h.queries()).toHaveLength(1);
     h.controller.clickSeat(1);
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c1', selectedSeats: [1] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c1', selectedSeats: [1] });
     expect(h.controller.getState().play.pendingQuery?.prefix).toEqual([1]);
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
     // 旧前缀 q1 迟到的另一结果被忽略
@@ -184,14 +184,14 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
     expect([...selectableTargetSeats(h.controller.getState(), h.active.prompt)].sort()).toEqual([1, 2]);
     h.controller.clickSeat(2);
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c1', selectedSeats: [1, 2] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c1', selectedSeats: [1, 2] });
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
     h.controller.handleTargets({ queryId: 'q3', requestId: 'p1', optionId: 'c1', legalSeats: [] });
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
     expect([...selectableTargetSeats(h.controller.getState(), h.active.prompt)].sort()).toEqual([1, 2]);
     h.controller.confirm();
     expect(h.answers()).toEqual([
-      { v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c1', targetSeats: [1, 2] } },
+      { v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c1', targetSeats: [1, 2] } },
     ]);
   });
 
@@ -203,7 +203,7 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     expect(h.controller.getState().play.pendingQuery?.prefix).toEqual([1]);
     // pending q2 时点已选 1 → 取消并按空前缀重新查询 q3
     h.controller.clickSeat(1);
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c1', selectedSeats: [] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c1', selectedSeats: [] });
     expect(h.controller.getState().play.targets).toEqual([]);
     // q2 的迟到结果被忽略
     h.controller.handleTargets({ queryId: 'q2', requestId: 'p1', optionId: 'c1', legalSeats: [] });
@@ -216,7 +216,7 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     expect(h.controller.getState().play.optionId).toBe('c0');
     expect(h.controller.getState().play.targets).toEqual([]);
     expect(h.controller.getState().play.targetResult).toBeUndefined();
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q4', requestId: 'p1', optionId: 'c0', selectedSeats: [] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q4', requestId: 'p1', optionId: 'c0', selectedSeats: [] });
     // 旧 q3 再次迟到不改新候选状态
     h.controller.handleTargets({ queryId: 'q3', requestId: 'p1', optionId: 'c1', legalSeats: [] });
     expect(h.controller.getState().play.pendingQuery?.queryId).toBe('q4');
@@ -244,10 +244,10 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
     // 点另一张合法候选再点回 → 重新查询
     h.controller.clickCard(2);
     expect(h.controller.getState().play.optionId).toBe('c0');
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [] });
     h.controller.clickCard(1);
     expect(h.controller.getState().play.optionId).toBe('c1');
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c1', selectedSeats: [] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c1', selectedSeats: [] });
     h.controller.handleTargets({ queryId: 'q3', requestId: 'p1', optionId: 'c1', legalSeats: [1] });
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false); // 普通出牌不自动预选
     expect([...selectableTargetSeats(h.controller.getState(), h.active.prompt)]).toEqual([1]);
@@ -256,12 +256,12 @@ describe('web client interaction · play / use-card 普通出牌与 queryTargets
   it('取消 play/use-card 非 ViewAs：发 Answer pass（不是协议 cancel），上锁；cancelAllowed=false 时不发', () => {
     const h = harness('prompt-play');
     h.controller.cancel();
-    expect(h.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'pass' } }]);
+    expect(h.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'pass' } }]);
     expect(h.cancels()).toHaveLength(0);
     expect(h.controller.getState().submitting).toBe(true);
     const variant = harness('prompt-use-card');
     variant.controller.cancel();
-    expect(variant.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p2', answer: { kind: 'pass' } }]);
+    expect(variant.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p2', answer: { kind: 'pass' } }]);
     // view.cancelAllowed=false 的 play 变体
     const noCancel = harness('prompt-play', (prompt) => { obj(prompt.view).cancelAllowed = false; });
     noCancel.controller.cancel();
@@ -290,7 +290,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     state = h.controller.getState();
     expect(state.play.optionId).toBe('c0');
     expect(h.queries()).toEqual([
-      { v: 2, t: 'queryTargets', queryId: 'q1', requestId: 'p1', optionId: 'c0', selectedSeats: [] },
+      { v: 3, t: 'queryTargets', queryId: 'q1', requestId: 'p1', optionId: 'c0', selectedSeats: [] },
     ]);
     // 取消 11 后再按反序 [12,11] 仍匹配同一候选
     h.controller.clickCard(11);
@@ -321,7 +321,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     h.controller.handleTargets({ queryId: 'q1', requestId: 'p1', optionId: 'c0', legalSeats: [1] });
     // 自动预选 seat1 并再查 [1]
     expect(h.controller.getState().play.targets).toEqual([1]);
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [1] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [1] });
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
     h.controller.handleTargets({ queryId: 'q2', requestId: 'p1', optionId: 'c0', legalSeats: [] });
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
@@ -329,7 +329,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     // ViewAs 模式已匹配且目标满足 → 右键确认（旧行为：不再要求右键命中虚拟 id）；未匹配/未选够则无效
     h.controller.rightClickCard(-3);
     expect(h.answers()).toEqual([
-      { v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c0', targetSeats: [1] } },
+      { v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c0', targetSeats: [1] } },
     ]);
     // 多合法目标不预选
     const many = harness('prompt-play');
@@ -343,7 +343,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     expect(canConfirmDraft(many.controller.getState(), many.active.prompt)).toBe(false);
     expect([...selectableTargetSeats(many.controller.getState(), many.active.prompt)].sort()).toEqual([0, 1]);
     many.controller.clickSeat(1);
-    expect(many.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [1] });
+    expect(many.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q2', requestId: 'p1', optionId: 'c0', selectedSeats: [1] });
     many.controller.handleTargets({ queryId: 'q2', requestId: 'p1', optionId: 'c0', legalSeats: [] });
     many.controller.confirm();
     expect(many.answers()[0]!.answer).toEqual({ kind: 'use', optionId: 'c0', targetSeats: [1] });
@@ -381,7 +381,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     state = h.controller.getState();
     expect(state.play.optionId).toBe('c1');
     expect(h.queries()).toHaveLength(1);
-    expect(h.queries()[0]).toEqual({ v: 2, t: 'queryTargets', queryId: 'q1', requestId: 'p2', optionId: 'c1', selectedSeats: [] });
+    expect(h.queries()[0]).toEqual({ v: 3, t: 'queryTargets', queryId: 'q1', requestId: 'p2', optionId: 'c1', selectedSeats: [] });
     // 使用意图目标：多合法目标手选
     h.controller.handleTargets({ queryId: 'q1', requestId: 'p2', optionId: 'c1', legalSeats: [0, 2] });
     expect(h.controller.getState().play.targets).toEqual([]);
@@ -411,7 +411,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     expect(state.play.viewAs?.pickedIds).toEqual([1]);
     expect(state.play.optionId).toBe('c1');
     expect(h.queries()).toHaveLength(1);
-    expect(h.queries()[0]).toEqual({ v: 2, t: 'queryTargets', queryId: 'q1', requestId: 'p2', optionId: 'c1', selectedSeats: [] });
+    expect(h.queries()[0]).toEqual({ v: 3, t: 'queryTargets', queryId: 'q1', requestId: 'p2', optionId: 'c1', selectedSeats: [] });
   });
 
   it('ViewAs 取消/Esc 只退出本地模式不发协议不扣牌；再次点击技能钮/武器也退出；取消后可再正常发 pass', () => {
@@ -438,7 +438,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     expect(h.sent.filter((m) => m.t === 'answer' || m.t === 'cancel')).toHaveLength(0);
     h.controller.cancel();
     expect(h.sent.filter((m) => m.t === 'answer' || m.t === 'cancel')).toEqual([
-      { v: 2, t: 'answer', requestId: 'p2', answer: { kind: 'pass' } },
+      { v: 3, t: 'answer', requestId: 'p2', answer: { kind: 'pass' } },
     ]);
   });
 
@@ -452,7 +452,7 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     expect(h.controller.getState().play.optionId).toBeUndefined();
     h.controller.clickCard(13);
     expect(h.controller.getState().play.optionId).toBe('c2');
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q1', requestId: 'p1', optionId: 'c2', selectedSeats: [] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q1', requestId: 'p1', optionId: 'c2', selectedSeats: [] });
     // 逆序取消重选 [14,13]
     h.controller.clickCard(14);
     expect(h.controller.getState().play.optionId).toBeUndefined();
@@ -461,12 +461,12 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     h.controller.handleTargets({ queryId: 'q2', requestId: 'p1', optionId: 'c2', legalSeats: [1] });
     // 自动预选 seat1 并再查
     expect(h.controller.getState().play.targets).toEqual([1]);
-    expect(h.queries().at(-1)).toEqual({ v: 2, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c2', selectedSeats: [1] });
+    expect(h.queries().at(-1)).toEqual({ v: 3, t: 'queryTargets', queryId: 'q3', requestId: 'p1', optionId: 'c2', selectedSeats: [1] });
     h.controller.handleTargets({ queryId: 'q3', requestId: 'p1', optionId: 'c2', legalSeats: [] });
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
     h.controller.rightClickCard(-6); // 丈八虚拟杀 id -6
     expect(h.answers()).toEqual([
-      { v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c2', targetSeats: [1] } },
+      { v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'use', optionId: 'c2', targetSeats: [1] } },
     ]);
     // 另一个实例：再点丈八武器退出模式，不提交
     const g = harness('prompt-play');
@@ -485,22 +485,22 @@ describe('web client interaction · ViewAs 显式计划 / 套路 / 意图 / Spea
     h.controller.clickSkill('unknown');
     expect(h.sent).toHaveLength(0);
     h.controller.clickSkill('zhiheng');
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p1', answer: { kind: 'skill', skill: 'zhiheng' } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p1', answer: { kind: 'skill', skill: 'zhiheng' } }]);
     expect(h.controller.getState().submitting).toBe(true);
     h.controller.clickSkill('zhiheng');
     expect(h.answers()).toHaveLength(1);
 
     const a = harness('prompt-invoke-skill');
     a.controller.clickSkill('bazhen');
-    expect(a.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p9', answer: { kind: 'invoke', value: true } }]);
+    expect(a.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p9', answer: { kind: 'invoke', value: true } }]);
 
     const b = harness('prompt-invoke-skill');
     b.controller.confirm();
-    expect(b.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p9', answer: { kind: 'invoke', value: true } }]);
+    expect(b.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p9', answer: { kind: 'invoke', value: true } }]);
 
     const c = harness('prompt-invoke-skill');
     c.controller.cancel();
-    expect(c.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p9', answer: { kind: 'invoke', value: false } }]);
+    expect(c.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p9', answer: { kind: 'invoke', value: false } }]);
     expect(c.cancels()).toHaveLength(0);
     expect(c.controller.getState().submitting).toBe(true);
 
@@ -518,7 +518,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     h.controller.clickCard(99);
     expect(h.sent).toHaveLength(0);
     h.controller.clickCard(2);
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p13', answer: { kind: 'cards', optionIds: ['c1'] } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p13', answer: { kind: 'cards', optionIds: ['c1'] } }]);
     expect(h.controller.getState().submitting).toBe(true);
     h.controller.clickCard(1);
     h.controller.confirm();
@@ -527,7 +527,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     // 非 forced 的 select-cards 取消 = 显式 Answer pass（不是协议 cancel）
     const k = harness('prompt-select-cards-single');
     k.controller.cancel();
-    expect(k.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p13', answer: { kind: 'pass' } }]);
+    expect(k.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p13', answer: { kind: 'pass' } }]);
     expect(k.cancels()).toHaveLength(0);
   });
 
@@ -551,7 +551,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     expect(h.controller.getState().cards.selectedOptionIds).toEqual(['c1']);
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
     h.controller.confirm();
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p4', answer: { kind: 'cards', optionIds: ['c1'] } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p4', answer: { kind: 'cards', optionIds: ['c1'] } }]);
     expect(h.controller.getState().submitting).toBe(true);
   });
 
@@ -575,7 +575,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     expect(h.answers()[0]!.answer).toEqual({ kind: 'cards', optionIds: ['c0', 'c1'] });
     const k = harness('prompt-select-cards', variant);
     k.controller.cancel();
-    expect(k.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p4', answer: { kind: 'pass' } }]);
+    expect(k.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p4', answer: { kind: 'pass' } }]);
     // forced 时即使 cancelAllowed 被误设为 true 也不能取消（forced 禁取消双保险）
     const forced = harness('prompt-select-cards', (prompt) => { obj(prompt.view).cancelAllowed = true; });
     forced.controller.cancel();
@@ -597,7 +597,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     expect(h.controller.getState().cards.selectedOptionIds).toEqual(['c0', 'c1']);
     expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
     h.controller.confirm();
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c0', 'c1'] } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c0', 'c1'] } }]);
     // 未选够：确认无效
     const short = harness('prompt-discard');
     short.controller.clickCard(1);
@@ -606,7 +606,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     expect(short.sent).toHaveLength(0);
     // 取消：发协议 cancel（不是 pass），上锁；后端 fallback 仍由服务端权威决定；本地绝不挑选 fallback
     short.controller.cancel();
-    expect(short.sent).toEqual([{ v: 2, t: 'cancel', requestId: 'p5' }]);
+    expect(short.sent).toEqual([{ v: 3, t: 'cancel', requestId: 'p5' }]);
     expect(short.cancels()).toHaveLength(1);
     expect(short.answers()).toHaveLength(0);
     expect(short.controller.getState().submitting).toBe(true);
@@ -624,7 +624,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     });
     expect(plain.active.prompt.view.cancelAllowed).toBe(true);
     plain.controller.cancel();
-    expect(plain.sent).toEqual([{ v: 2, t: 'cancel', requestId: 'p5' }]);
+    expect(plain.sent).toEqual([{ v: 3, t: 'cancel', requestId: 'p5' }]);
   });
 
   it('discard singleClick 由服务端 view 决定：true 时单牌一击即发 cards；即使 purpose=viewAs 但 view.singleClick=false 仍 toggle+确认（不猜）', () => {
@@ -634,7 +634,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     };
     const instant = harness('prompt-discard', (prompt) => one(prompt, true));
     instant.controller.clickCard(2);
-    expect(instant.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c1'] } }]);
+    expect(instant.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c1'] } }]);
     expect(instant.controller.getState().submitting).toBe(true);
     const notInstant = harness('prompt-discard', (prompt) => one(prompt, false));
     notInstant.controller.clickCard(2);
@@ -642,7 +642,7 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     expect(notInstant.controller.getState().cards.selectedOptionIds).toEqual(['c1']);
     expect(canConfirmDraft(notInstant.controller.getState(), notInstant.active.prompt)).toBe(true);
     notInstant.controller.confirm();
-    expect(notInstant.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c1'] } }]);
+    expect(notInstant.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p5', answer: { kind: 'cards', optionIds: ['c1'] } }]);
   });
 
   it('respond-card：点牌只选择不自动提交（替换单选，不 toggle 清空）；确认发 {kind:card,optionId}；取消发 pass（不是 cancel）', () => {
@@ -656,12 +656,12 @@ describe('web client interaction · select-cards / discard / respond-card', () =
     h.controller.clickCard(2);
     expect(h.controller.getState().cards.selectedOptionIds).toEqual(['c0']);
     h.controller.confirm();
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p3', answer: { kind: 'card', optionId: 'c0' } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p3', answer: { kind: 'card', optionId: 'c0' } }]);
     expect(h.controller.getState().submitting).toBe(true);
     // 取消：pass
     const k = harness('prompt-respond-card');
     k.controller.cancel();
-    expect(k.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p3', answer: { kind: 'pass' } }]);
+    expect(k.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p3', answer: { kind: 'pass' } }]);
     expect(k.cancels()).toHaveLength(0);
     // 未选确认无效；取消不依赖选牌
     k.controller.syncPrompt(k.active); // 同 requestId 不重置 submitting
@@ -700,7 +700,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     h.controller.cancel();
     expect(h.sent).toHaveLength(0);
     h.controller.choose('d1tx');
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p6', answer: { kind: 'choice', value: 'd1tx' } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p6', answer: { kind: 'choice', value: 'd1tx' } }]);
     expect(h.controller.getState().submitting).toBe(true);
     h.controller.choose('dxt1');
     h.controller.confirm();
@@ -715,13 +715,13 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     h.controller.confirm();
     expect(h.sent).toHaveLength(0);
     h.controller.clickSeat(1);
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p7', answer: { kind: 'seat', seat: 1 } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p7', answer: { kind: 'seat', seat: 1 } }]);
     expect(h.controller.getState().submitting).toBe(true);
     h.controller.clickSeat(0);
     expect(h.answers()).toHaveLength(1);
     const k = harness('prompt-choose-player');
     k.controller.cancel();
-    expect(k.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p7', answer: { kind: 'pass' } }]);
+    expect(k.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p7', answer: { kind: 'pass' } }]);
     expect(k.cancels()).toHaveLength(0);
   });
 
@@ -742,12 +742,12 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     h.controller.clickSeat(2);
     expect(h.controller.getState().selectedSeats).toEqual([3, 2]);
     h.controller.confirm();
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p8', answer: { kind: 'seats', seats: [3, 2] } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p8', answer: { kind: 'seats', seats: [3, 2] } }]);
     // 取消：pass 而不是 cancel；本地不选 fallback；服务端 fallback 生效与否由协议决定
     const k = harness('prompt-choose-players');
     k.controller.clickSeat(1);
     k.controller.cancel();
-    expect(k.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p8', answer: { kind: 'pass' } }]);
+    expect(k.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p8', answer: { kind: 'pass' } }]);
     expect(k.cancels()).toHaveLength(0);
     expect(encodeCancelIntent(k.active.prompt)).toEqual({ via: 'answer', answer: { kind: 'pass' } });
     // 少于 min 不能确认
@@ -770,10 +770,10 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     h.controller.choose('bad');
     expect(h.sent).toHaveLength(0);
     h.controller.choose('c1');
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
     const hidden = harness('prompt-choose-card', (prompt) => panel(prompt, 2, 'qiaobian'));
     hidden.controller.choose(HIDDEN_HAND_OPTION);
-    expect(hidden.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p10', answer: { kind: 'hidden-hand' } }]);
+    expect(hidden.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'hidden-hand' } }]);
     const noHand = harness('prompt-choose-card', (prompt) => panel(prompt, 0, 'buqu'));
     noHand.controller.choose(HIDDEN_HAND_OPTION);
     expect(noHand.sent).toHaveLength(0);
@@ -796,7 +796,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     h.controller.clickGrace('c0', undefined, 0);
     expect(h.sent).toHaveLength(0);
     h.controller.clickGrace('c1', grace, 0);
-    expect(h.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
     expect(h.controller.getState().submitting).toBe(true);
     expect(h.controller.getState().graceOptimistic).toEqual({ requestId: 'p10', optionId: 'c1', cardId: 2 });
     // 连点/选另一张都被锁
@@ -827,7 +827,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     k.controller.clickGrace('c0', takenState, 0);
     expect(k.sent).toHaveLength(0);
     k.controller.clickGraceCard(2, takenState, 0);
-    expect(k.answers()).toEqual([{ v: 2, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
+    expect(k.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
   });
 
   it('观星：初始 top=options 原序 bottom=[]；上/下移只换顺序；置底/置顶跨列追加；确认发全排列 optionId；取消发 pass；越界忽略', () => {
@@ -853,7 +853,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     expect(h.controller.getState().guanxing).toEqual({ top: ['c0'], bottom: ['c2', 'c1'] });
     h.controller.gxConfirm();
     expect(h.answers()).toEqual([
-      { v: 2, t: 'answer', requestId: 'p11', answer: { kind: 'guanxing', top: ['c0'], bottom: ['c2', 'c1'] } },
+      { v: 3, t: 'answer', requestId: 'p11', answer: { kind: 'guanxing', top: ['c0'], bottom: ['c2', 'c1'] } },
     ]);
     expect(h.controller.getState().submitting).toBe(true);
     h.controller.gxConfirm();
@@ -861,7 +861,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     // 取消：pass
     const k = harness('prompt-guanxing');
     k.controller.gxCancel();
-    expect(k.sent).toEqual([{ v: 2, t: 'answer', requestId: 'p11', answer: { kind: 'pass' } }]);
+    expect(k.sent).toEqual([{ v: 3, t: 'answer', requestId: 'p11', answer: { kind: 'pass' } }]);
     expect(k.cancels()).toHaveLength(0);
   });
 
@@ -900,7 +900,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
   });
 
   it('全部 11 类 Answer 编码器与 fixture 形状一致；非法 ID/重复/越界一律拒绝', () => {
-    // 形状与 protocol/fixtures/v2/answer-*.json 对齐（guard 已校验 fixture）
+    // 形状与 protocol/fixtures/v3/answer-*.json 对齐（guard 已校验 fixture）
     const shapes: Record<string, Answer> = {
       'answer-pass': { kind: 'pass' },
       'answer-skill': { kind: 'skill', skill: 'zhiheng' },

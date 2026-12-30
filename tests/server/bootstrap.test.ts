@@ -57,12 +57,12 @@ async function postBootstrap(
 }
 
 describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容（真实 HTTP）', () => {
-  it('/healthz 报 protocol 2；同源无票无 cookie 免票 200 {v:2,token}+独立 HttpOnly/SameSite=Strict 按端口 cookie；GET 405；其他 /api/* 404；no-store/Vary Origin/nosniff/无 CORS', async () => {
+  it('/healthz 报 protocol 3；同源无票无 cookie 免票 200 {v:3,token}+独立 HttpOnly/SameSite=Strict 按端口 cookie；GET 405；其他 /api/* 404；no-store/Vary Origin/nosniff/无 CORS', async () => {
     const logs: string[] = [];
     const server = await startServer({ staticRoot: fixtureRoot, clock: new FakeClock(), logError: (message) => logs.push(message) });
     const health = await rawHttp(server.port, { path: '/healthz' });
     expect(health.status).toBe(200);
-    expect(JSON.parse(health.body.toString('utf8'))).toMatchObject({ status: 'ok', protocol: 2 });
+    expect(JSON.parse(health.body.toString('utf8'))).toMatchObject({ status: 'ok', protocol: 3 });
     expect(health.body.toString('utf8')).not.toContain(server.token);
 
     // phase47：普通同源 loopback URL 无票无 cookie 直接自授权，仍只回 token + 独立 cookie secret
@@ -74,7 +74,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     expect(plain.headers['x-content-type-options']).toBe('nosniff');
     assertNoCors(plain.headers);
     const plainText = plain.body.toString('utf8');
-    expect(JSON.parse(plainText)).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(plainText)).toEqual({ v: 3, token: server.token });
     expect(plainText).not.toContain('ticket');
     expect(plainText).not.toContain(server.launchTicket);
     const cookie = assertCookieShape(plain.headers['set-cookie'], server.port);
@@ -146,7 +146,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     // 上面失败均未消费 ticket：正确同源仍可换 token
     const ok = await postBootstrap(server, { body: JSON.stringify({ ticket }) });
     expect(ok.status).toBe(200);
-    expect(JSON.parse(ok.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(ok.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
   });
 
   it('错误/畸形 JSON 请求体 400，不消费 ticket、不签 cookie；超长请求体 413；token/ticket 不回显', async () => {
@@ -167,7 +167,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     expect(ok.status).toBe(200);
   });
 
-  it('有效 ticket 仍一次性：成功回 {v:2,token}+按端口 HttpOnly/SameSite=Strict/Path=/ cookie；重放/错误/他实例票 401（即使同源或带有效 cookie）不降级；合法 cookie 刷新同 token 不重签；错/旧/他实例 cookie 按首次免票覆盖为本实例 cookie', async () => {
+  it('有效 ticket 仍一次性：成功回 {v:3,token}+按端口 HttpOnly/SameSite=Strict/Path=/ cookie；重放/错误/他实例票 401（即使同源或带有效 cookie）不降级；合法 cookie 刷新同 token 不重签；错/旧/他实例 cookie 按首次免票覆盖为本实例 cookie', async () => {
     const clock = new FakeClock();
     const server = await startServer({ staticRoot: fixtureRoot, clock, launchTicketTtlMs: 60_000 });
     const other = await startServer({ staticRoot: fixtureRoot, clock, launchTicketTtlMs: 60_000 });
@@ -198,7 +198,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     expect(ok.headers.vary).toBe('Origin');
     expect(ok.headers['x-content-type-options']).toBe('nosniff');
     assertNoCors(ok.headers);
-    expect(JSON.parse(ok.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(ok.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     const text = ok.body.toString('utf8');
     expect(text).not.toContain(server.launchTicket);
     expect(text).not.toContain('ticket');
@@ -222,7 +222,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     // cookie 刷新（无 ticket）：成功且不再轮换 cookie；夹在其他 cookie 中也可精确取到
     const refreshed = await postBootstrap(server, { body: '{}', cookie: `other=1; ${cookieName}=${cookieValue}; tail=2` });
     expect(refreshed.status).toBe(200);
-    expect(JSON.parse(refreshed.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(refreshed.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     expect(refreshed.headers['set-cookie']).toBeUndefined();
     assertNoCors(refreshed.headers);
 
@@ -235,7 +235,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     ] as const) {
       const res = await postBootstrap(server, { body: '{}', cookie });
       expect(res.status, label).toBe(200);
-      expect(JSON.parse(res.body.toString('utf8')), label).toEqual({ v: 2, token: server.token });
+      expect(JSON.parse(res.body.toString('utf8')), label).toEqual({ v: 3, token: server.token });
       expect(assertCookieShape(res.headers['set-cookie'], server.port), label).toBe(cookieValue);
       expect(res.headers['set-cookie'], label).not.toContain(server.token);
       assertNoCors(res.headers);
@@ -243,19 +243,19 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     // 用另一实例 cookie 名/值访问另一实例：秘密不串；错值 cookie 被重签为 other 自己的独立 secret（≠ server 的 cookie）
     const otherWithServerCookie = await postBootstrap(other, { body: '{}', cookie: `${otherCookieName}=${cookieValue}` });
     expect(otherWithServerCookie.status).toBe(200);
-    expect(JSON.parse(otherWithServerCookie.body.toString('utf8'))).toEqual({ v: 2, token: other.token });
+    expect(JSON.parse(otherWithServerCookie.body.toString('utf8'))).toEqual({ v: 3, token: other.token });
     const otherCookie = assertCookieShape(otherWithServerCookie.headers['set-cookie'], other.port);
     expect(otherCookie).not.toBe(cookieValue);
     expect(otherCookie).not.toBe(server.token);
     expect(otherCookie).not.toBe(other.token);
     const otherWithForeignName = await postBootstrap(other, { body: '{}', cookie: `${cookieName}=${cookieValue}` });
     expect(otherWithForeignName.status).toBe(200);
-    expect(JSON.parse(otherWithForeignName.body.toString('utf8'))).toEqual({ v: 2, token: other.token });
+    expect(JSON.parse(otherWithForeignName.body.toString('utf8'))).toEqual({ v: 3, token: other.token });
     expect(assertCookieShape(otherWithForeignName.headers['set-cookie'], other.port)).toBe(otherCookie);
     // 空请求体按 {} 处理：同源 loopback 无票也首次免票成功并签 cookie
     const emptyBody = await rawHttp(server.port, { method: 'POST', path: '/api/bootstrap', headers: { Origin: server.origin } });
     expect(emptyBody.status).toBe(200);
-    expect(JSON.parse(emptyBody.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(emptyBody.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     expect(assertCookieShape(emptyBody.headers['set-cookie'], server.port)).toBe(cookieValue);
   });
 
@@ -274,7 +274,7 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     // 旧过期票链接的前端有界回退：第二次无票 {} 在同源 loopback 上免票成功（新 cookie 独立于旧票）
     const fallback = await postBootstrap(expired, { body: '{}' });
     expect(fallback.status).toBe(200);
-    expect(JSON.parse(fallback.body.toString('utf8'))).toEqual({ v: 2, token: expired.token });
+    expect(JSON.parse(fallback.body.toString('utf8'))).toEqual({ v: 3, token: expired.token });
     const freshCookie = assertCookieShape(fallback.headers['set-cookie'], expired.port);
     expect(freshCookie).not.toBe(expired.token);
     expect(freshCookie).not.toBe(expired.launchTicket);
@@ -304,17 +304,17 @@ describe('POST /api/bootstrap：本机同源免票授权 + 可选 ticket 兼容�
     // 有效 ticket 仍可给显式非 loopback 源换 token + cookie（兼容旧信任配置）
     const withTicket = await postBootstrap(server, { origin: trustedOrigin, body: JSON.stringify({ ticket: server.launchTicket }) });
     expect(withTicket.status).toBe(200);
-    expect(JSON.parse(withTicket.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(withTicket.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     const cookie = assertCookieShape(withTicket.headers['set-cookie'], server.port);
     // 合法 cookie 刷新仍成功、同 token、不重签
     const refresh = await postBootstrap(server, { origin: trustedOrigin, body: '{}', cookie: `${cookieName}=${cookie}` });
     expect(refresh.status).toBe(200);
-    expect(JSON.parse(refresh.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(refresh.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     expect(refresh.headers['set-cookie']).toBeUndefined();
     // 规范 loopback 源（服务实际只绑 127.0.0.1 的 origin）无票无 cookie 仍可免票
     const canonical = await postBootstrap(server, { origin: server.origin, body: '{}' });
     expect(canonical.status).toBe(200);
-    expect(JSON.parse(canonical.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(canonical.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     expect(assertCookieShape(canonical.headers['set-cookie'], server.port)).toBe(cookie);
   });
 });
@@ -371,7 +371,7 @@ describe('bootstrap 与真实 /ws v2 会话衔接（Node 24 ws / node 24 WebSock
     expect(result.outcome.revealedRoles.map((r) => r.role).sort()).toEqual(['lord', 'rebel']);
     expect(bot.errors).toEqual([]);
     expect(bot.mistakes).toEqual([]);
-    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 2, resumable: false });
+    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 3, resumable: false });
     for (const raw of transport.raw) {
       expect(raw).not.toContain(server.token);
       expect(raw).not.toContain(server.launchTicket);
@@ -392,7 +392,7 @@ describe('bootstrap 与真实 /ws v2 会话衔接（Node 24 ws / node 24 WebSock
     const cookieName = bootstrapCookieName(server.port);
     const plain = await postBootstrap(server, { body: '{}' });
     expect(plain.status).toBe(200);
-    expect(JSON.parse(plain.body.toString('utf8'))).toEqual({ v: 2, token: server.token });
+    expect(JSON.parse(plain.body.toString('utf8'))).toEqual({ v: 3, token: server.token });
     const cookieValue = assertCookieShape(plain.headers['set-cookie'], server.port);
     expect(cookieValue).not.toBe(server.token);
 
@@ -437,7 +437,7 @@ describe('bootstrap 与真实 /ws v2 会话衔接（Node 24 ws / node 24 WebSock
     expect(result.outcome.revealedRoles.map((r) => r.role).sort()).toEqual(['lord', 'rebel']);
     expect(bot.errors).toEqual([]);
     expect(bot.mistakes).toEqual([]);
-    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 2, resumable: false });
+    expect(transport.frames.filter((f) => f.t === 'hello')[0]).toMatchObject({ protocol: 3, resumable: false });
     for (const raw of transport.raw) {
       expect(raw).not.toContain(server.token);
       expect(raw).not.toContain(server.launchTicket);

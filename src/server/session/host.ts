@@ -157,7 +157,7 @@ export class SessionHost {
     this.shut = true;
     for (const conn of [...this.connections.values()]) {
       if (conn.closed) continue;
-      conn.channel.sendControl({ v: 2, t: 'bye', reason: 'server-shutdown' });
+      conn.channel.sendControl({ v: 3, t: 'bye', reason: 'server-shutdown' });
       conn.channel.closeTransport(CloseCode.normal, 'server-shutdown');
     }
     for (const conn of [...this.connections.values()]) this.cleanup(conn);
@@ -172,7 +172,7 @@ export class SessionHost {
       return;
     }
     if (utf8ByteLength(raw) > this.maxInboundBytes) {
-      conn.channel.sendControlFinal({ v: 2, t: 'error', code: 'PAYLOAD_TOO_LARGE', message: 'frame too large' });
+      conn.channel.sendControlFinal({ v: 3, t: 'error', code: 'PAYLOAD_TOO_LARGE', message: 'frame too large' });
       conn.channel.closeTransport(CloseCode.tooBig, 'payload-too-large');
       return;
     }
@@ -219,7 +219,7 @@ export class SessionHost {
         this.fatal(conn, 'INVALID_MESSAGE', 'duplicate hello');
         return;
       case 'resume':
-        this.sendError(conn, 'RESUME_UNSUPPORTED', 'resume is not supported in protocol v2', { command: 'resume' });
+        this.sendError(conn, 'RESUME_UNSUPPORTED', 'resume is not supported in protocol v3', { command: 'resume' });
         return;
       case 'ack':
         if (conn.channel.acknowledge(msg.seq) === 'invalid') {
@@ -242,7 +242,7 @@ export class SessionHost {
         this.handleRestart(conn);
         return;
       case 'leave':
-        conn.channel.sendControl({ v: 2, t: 'bye', reason: 'left' });
+        conn.channel.sendControl({ v: 3, t: 'bye', reason: 'left' });
         conn.channel.closeTransport(CloseCode.normal, 'left');
         return;
       default:
@@ -283,9 +283,9 @@ export class SessionHost {
     }
     conn.authenticated = true;
     conn.channel.sendControl({
-      v: 2,
+      v: 3,
       t: 'hello',
-      protocol: 2,
+      protocol: 3,
       serverVersion: this.serverVersion,
       connectionId: conn.id,
       resumable: false,
@@ -373,7 +373,7 @@ export class SessionHost {
       this.sendError(conn, 'INVALID_QUERY', 'target query is not valid for the active prompt', ref);
       return;
     }
-    conn.channel.sendControl({ v: 2, t: 'targets', queryId, requestId, optionId, legalSeats: result.legalSeats });
+    conn.channel.sendControl({ v: 3, t: 'targets', queryId, requestId, optionId, legalSeats: result.legalSeats });
   }
 
   private handleRestart(conn: Connection): void {
@@ -397,14 +397,14 @@ export class SessionHost {
   private onHelloTimeout(conn: Connection): void {
     conn.helloTimer = null;
     if (conn.closed || conn.authenticated) return;
-    conn.channel.sendControlFinal({ v: 2, t: 'error', code: 'UNAUTHENTICATED', message: 'hello timeout' });
+    conn.channel.sendControlFinal({ v: 3, t: 'error', code: 'UNAUTHENTICATED', message: 'hello timeout' });
     conn.channel.closeTransport(CloseCode.policy, 'hello-timeout');
   }
 
   private onIdleTimeout(conn: Connection): void {
     conn.idleTimer = null;
     if (conn.closed || conn.started || conn.session) return;
-    conn.channel.sendControlFinal({ v: 2, t: 'bye', reason: 'idle-expired' });
+    conn.channel.sendControlFinal({ v: 3, t: 'bye', reason: 'idle-expired' });
     conn.channel.closeTransport(CloseCode.normal, 'idle-expired');
   }
 
@@ -414,7 +414,7 @@ export class SessionHost {
       conn.finishedTimer = null;
       if (conn.closed) return;
       if (conn.session?.state !== 'finished') return;
-      conn.channel.sendControlFinal({ v: 2, t: 'bye', reason: 'finished-expired' });
+      conn.channel.sendControlFinal({ v: 3, t: 'bye', reason: 'finished-expired' });
       conn.channel.closeTransport(CloseCode.normal, 'finished-expired');
     }, this.finishedTimeoutMs);
   }
@@ -428,8 +428,8 @@ export class SessionHost {
 
   private handleOverflow(conn: Connection): void {
     if (conn.closed) return;
-    const final: ControlMessage = { v: 2, t: 'bye', reason: 'slow-consumer' };
-    conn.channel.sendControlFinal({ v: 2, t: 'error', code: 'SLOW_CONSUMER', message: 'outbox limit exceeded' });
+    const final: ControlMessage = { v: 3, t: 'bye', reason: 'slow-consumer' };
+    conn.channel.sendControlFinal({ v: 3, t: 'error', code: 'SLOW_CONSUMER', message: 'outbox limit exceeded' });
     conn.channel.sendControlFinal(final);
     conn.channel.closeTransport(CloseCode.policy, 'slow-consumer');
   }
@@ -453,12 +453,12 @@ export class SessionHost {
   }
 
   private sendError(conn: Connection, code: ErrorCode, message: string, ref?: ErrorRef): void {
-    conn.channel.sendControl({ v: 2, t: 'error', code, message, ...(ref ? { ref } : {}) });
+    conn.channel.sendControl({ v: 3, t: 'error', code, message, ...(ref ? { ref } : {}) });
   }
 
   /** 立即回复错误并关闭（协议/鉴权失败）。 */
   private fatal(conn: Connection, code: ErrorCode, message: string): void {
-    conn.channel.sendControlFinal({ v: 2, t: 'error', code, message });
+    conn.channel.sendControlFinal({ v: 3, t: 'error', code, message });
     conn.channel.closeTransport(
       code === 'PAYLOAD_TOO_LARGE' ? CloseCode.tooBig : CloseCode.policy,
       code.toLowerCase(),

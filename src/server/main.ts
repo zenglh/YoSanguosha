@@ -202,7 +202,7 @@ export async function startFromArgv(
     writeStdout(
       JSON.stringify({
         type: 'ready',
-        protocol: 2,
+        protocol: 3,
         port,
         origin,
         token,

@@ -1,6 +1,6 @@
 /**
- * 协议 v2 手写运行时守卫（phase46）。封闭形状：未知键 / 缺必填 / 错类型 / 非有限数 / 超限数组一律拒绝。
- * 只接受 v2；v1 或未知版本由 versionAndType 回 UNSUPPORTED_VERSION，不保留双解析。
+ * 协议 v3 手写运行时守卫（phase48；phase46 v2 守卫演进）。封闭形状：未知键 / 缺必填 / 错类型 / 非有限数 / 超限数组一律拒绝。
+ * 只接受 v3；v1/v2 或未知版本由 versionAndType 回 UNSUPPORTED_VERSION，不保留双解析。
  * 纯 TypeScript：不 import engine/ai/web/server/shared/Node/DOM，无 I/O、无随机、无定时器。
  *
  * 第一层只做版本、类型、未知键、必填、类型、数组上限、ID 模式；候选/目标是否属于当前局面、
@@ -195,7 +195,7 @@ function versionAndType(raw: unknown): Obj {
   if (has(value, 'v') && typeof value.v === 'number' && Number.isInteger(value.v) && value.v !== PROTOCOL_VERSION) {
     fail(`unsupported protocol version`, 'UNSUPPORTED_VERSION');
   }
-  if (value.v !== PROTOCOL_VERSION) fail('frame.v must be integer 2');
+  if (value.v !== PROTOCOL_VERSION) fail('frame.v must be integer 3');
   if (typeof value.t !== 'string') fail('frame.t must be string');
   return value;
 }
@@ -899,10 +899,16 @@ function serverFrame(frame: Obj): ServerMessage {
   switch (t) {
     case 'hello': {
       closed(frame, ['v', 't', 'protocol', 'serverVersion', 'connectionId', 'resumable'], [], 'hello');
-      if (frame.protocol !== PROTOCOL_VERSION) fail('hello.protocol must be 2');
+      if (frame.protocol !== PROTOCOL_VERSION) fail('hello.protocol must be 3');
       str(frame.serverVersion, 'hello.serverVersion');
       id(frame.connectionId, 'hello.connectionId');
       if (frame.resumable !== false) fail('hello.resumable must be false');
+      return frame as unknown as ServerMessage;
+    }
+    case 'identity': {
+      closed(frame, ['v', 't', 'seq', 'state'], [], 'identity');
+      seqNo(frame.seq, 'identity.seq');
+      viewerState(frame.state, 'identity.state');
       return frame as unknown as ServerMessage;
     }
     case 'started': {

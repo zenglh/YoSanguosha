@@ -6,7 +6,7 @@ import type { ClientMessage, ServerMessage } from '../../protocol';
  *
  * 流程：普通 URL 直接同源 `POST /api/bootstrap {}`；若带旧 `#launch=<ticket>` 先去掉 fragment 再
  * 交票，401 时只回退一次 `{}`（phase47 起后端对本机同源 loopback 免票或凭 HttpOnly cookie 刷新，旧票自动恢复）→
- * 响应 `{v:2,token}` → token 只存本实例闭包/内存，发在 WebSocket 首帧 `hello`（kind:'web', version）→
+ * 响应 `{v:3,token}` → token 只存本实例闭包/内存，发在 WebSocket 首帧 `hello`（kind:'web', version）→
  * 之后每个入站文本帧先 `parseServerMessage`。无自动重连 / resume / localStorage / sessionStorage；token 不进 URL。
  * fetch/location/history/WebSocket 全可注入，Node 单测不碰真实浏览器。
  */
@@ -264,7 +264,7 @@ export class WsTransport {
           if (this.closedByUser || this.finished || this.protocolFailed || this.socketErrored) return;
           this.opened = true;
           const hello: ClientMessage = {
-            v: 2,
+            v: 3,
             t: 'hello',
             client: { kind: 'web', version: this.options.clientVersion ?? '0.1.0' },
             token: this.token ?? '',
@@ -301,8 +301,8 @@ export class WsTransport {
           }
           const parsed = parseServerMessage(json);
           if (!parsed.ok) {
-            this.failProtocol(socket, '收到不符合协议 v2 的服务端消息');
-            settleErr(new TransportError('protocol-error', '收到不符合协议 v2 的服务端消息'));
+            this.failProtocol(socket, '收到不符合协议 v3 的服务端消息');
+            settleErr(new TransportError('protocol-error', '收到不符合协议 v3 的服务端消息'));
             return;
           }
           this.options.onMessage(parsed.value, this.epoch);

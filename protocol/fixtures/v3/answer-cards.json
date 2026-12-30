@@ -1,0 +1,12 @@
+{
+  "v": 3,
+  "t": "answer",
+  "requestId": "p9",
+  "answer": {
+    "kind": "cards",
+    "optionIds": [
+      "c0",
+      "c2"
+    ]
+  }
+}

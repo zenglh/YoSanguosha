@@ -4,10 +4,12 @@ import type {
   PlayerView,
   PromptBody,
   PromptTimer,
+  RoleKey,
   ViewerState,
 } from '../../protocol';
 import { cardLabel, kingdomLabel, revealGeneralSub, roleLabel } from '../../shared/names';
 import { HIDDEN_HAND_OPTION } from './answers';
+import { LOCAL_MARK_NOTE, localMarkLabel, selfGeneralSelected, type IdentityMarks, type LocalRoleMark } from './identity';
 import { buildGraceView, type GraceView } from './grace';
 import { generalCandidateTooltip, generalEntry } from './info';
 import type { TooltipModel } from './info';
@@ -54,6 +56,41 @@ export interface EquipSlotState {
   readonly selected: boolean;
 }
 
+export type IdentityBadgeKind = 'self' | 'lord' | 'revealed' | 'hidden';
+
+/** 单个座位的身份徽章显示模型（phase48）；hidden 时 mark 是本地猜测，与官方公开视觉/语义严格区分。 */
+export interface IdentityBadgeView {
+  readonly seat: number;
+  readonly kind: IdentityBadgeKind;
+  /** 官方可见的真实角色（本人/主公/已揭晓）；hidden 时为 null */
+  readonly role: RoleKey | null;
+  /** 徽章可见文字：'主公' / '身份未知' / '标记：反贼' / '已揭晓：忠臣' 等 */
+  readonly text: string;
+  /** 本地猜测标记；仅 hidden 且已标记时非空 */
+  readonly mark: LocalRoleMark | null;
+  /** 是否可点击循环本地标记（只有仍未公开的对手座位） */
+  readonly markable: boolean;
+  readonly ariaLabel: string;
+  readonly title: string;
+}
+
+/** 观察者自己的真实身份（仅自己可见；选将面板与看板共用） */
+export interface SelfIdentityView {
+  readonly role: RoleKey;
+  readonly text: string;
+  readonly label: string;
+  readonly title: string;
+}
+
+/** 选将面板顶部的身份摘要：本人真实身份 + 公开主公（真人或电脑） */
+export interface ChooserIdentityModel {
+  readonly self: SelfIdentityView;
+  readonly lordSeat: number;
+  readonly lordName: string;
+  readonly lordIsSelf: boolean;
+  readonly lordLabel: string;
+}
+
 export interface SeatView {
   readonly player: PlayerView;
   readonly selectable: boolean;
@@ -62,6 +99,7 @@ export interface SeatView {
   readonly title?: string;
   readonly ordinal?: string;
   readonly frame?: 'playing' | 'responding' | 'sos';
+  readonly identity: IdentityBadgeView;
 }
 
 export interface ViewAsIntentButton {
@@ -73,6 +111,8 @@ export interface ViewAsIntentButton {
 export interface TableView {
   readonly hand: readonly HandView[];
   readonly seats: readonly SeatView[];
+  /** 观察者自己的真实身份大徽章（看板/手牌附近）；尚无权威身份时为 undefined */
+  readonly selfIdentity?: SelfIdentityView;
   readonly confirmEnabled: boolean;
   readonly cancelEnabled: boolean;
   readonly played: readonly PlayedView[];
@@ -104,6 +144,8 @@ export interface ChooserModel {
   readonly title: string;
   readonly options: readonly ChooserOptionModel[];
   readonly timer: TimerDisplay;
+  /** 仅选将（general-selection）面板携带：本人身份 + 公开主公 */
+  readonly identity?: ChooserIdentityModel;
 }
 
 export interface GuanxingCardModel {
@@ -341,6 +383,94 @@ function buildFault(state: ClientState): FaultModel | undefined {
   return undefined;
 }
 
+/**
+ * 单个座位的身份徽章（phase48 纯派生）：
+ * - self：本人真实角色（放大显示在看板，选将面板也显示）；
+ * - lord：公开主公印章；revealed：阵亡/终局已公开的真实身份；
+ * - hidden：中性「身份未知」，可带本地猜测「标记：X」；只有 hidden 且牌局进行中才 markable。
+ */
+export function buildSeatIdentity(
+  player: Pick<PlayerView, 'seat' | 'name' | 'role' | 'isLord'>,
+  viewerSeat: number,
+  marks: IdentityMarks | undefined,
+  outcomeRole: RoleKey | undefined,
+  markableEnabled: boolean,
+): IdentityBadgeView {
+  const visibleRole: RoleKey | null = player.role ?? outcomeRole ?? (player.isLord ? 'lord' : null);
+  if (player.seat === viewerSeat) {
+    const text = visibleRole ? roleLabel(visibleRole) : '身份同步中';
+    return {
+      seat: player.seat,
+      kind: 'self',
+      role: visibleRole,
+      text,
+      mark: null,
+      markable: false,
+      ariaLabel: visibleRole ? `你的身份：${text}（仅自己可见）` : '你的身份尚在同步',
+      title: visibleRole ? '你的真实身份（仅自己可见）' : '你的身份尚在同步',
+    };
+  }
+  if (visibleRole === 'lord' || player.isLord) {
+    return {
+      seat: player.seat,
+      kind: 'lord',
+      role: 'lord',
+      text: '主公',
+      mark: null,
+      markable: false,
+      ariaLabel: `主公：${player.name}（公开身份，所有人可见）`,
+      title: `主公：${player.name}。公开身份，所有人可见；不可修改。`,
+    };
+  }
+  if (visibleRole !== null) {
+    const label = roleLabel(visibleRole);
+    return {
+      seat: player.seat,
+      kind: 'revealed',
+      role: visibleRole,
+      text: `已揭晓：${label}`,
+      mark: null,
+      markable: false,
+      ariaLabel: `已揭晓真实身份：${player.name} 是${label}`,
+      title: `已揭晓真实身份：${label}（${player.name}）；不可修改。`,
+    };
+  }
+  const mark = marks?.[player.seat] ?? null;
+  const markLabel = mark ? localMarkLabel(mark) : undefined;
+  const text = mark ? `标记：${markLabel}` : '身份未知';
+  // H48-02：只有 markable=true 才承诺可点击/循环；禁用态（选将面板/终局/其它阶段）为非动作语义。
+  const ariaLabel = markableEnabled
+    ? mark
+      ? `${player.name}：身份未知。本地标记为${markLabel}；${LOCAL_MARK_NOTE}。点击循环切换：忠臣 → 反贼 → 内奸 → 无标记。`
+      : `${player.name}：身份未知。点击添加本地标记：无标记 → 忠臣 → 反贼 → 内奸 → 无标记；${LOCAL_MARK_NOTE}。`
+    : mark
+      ? `${player.name}：身份未知。本地标记为${markLabel}；${LOCAL_MARK_NOTE}。当前不可切换。`
+      : `${player.name}：身份未知。${LOCAL_MARK_NOTE}。当前阶段不可标记。`;
+  const title = markableEnabled
+    ? mark
+      ? `${player.name}：本地标记：${markLabel}。${LOCAL_MARK_NOTE}。点击循环切换（忠臣 → 反贼 → 内奸 → 清除）`
+      : `${player.name}：${LOCAL_MARK_NOTE}。点击循环标记：无标记 → 忠臣 → 反贼 → 内奸 → 无标记`
+    : mark
+      ? `${player.name}：本地标记：${markLabel}。${LOCAL_MARK_NOTE}。当前不可切换`
+      : `${player.name}：${LOCAL_MARK_NOTE}。当前阶段不可标记`;
+  return {
+    seat: player.seat,
+    kind: 'hidden',
+    role: null,
+    text,
+    mark,
+    markable: markableEnabled,
+    ariaLabel,
+    title,
+  };
+}
+
+export function buildSelfIdentity(role: RoleKey | null): SelfIdentityView | undefined {
+  if (role === null) return undefined;
+  const text = roleLabel(role);
+  return { role, text, label: `你的身份：${text}`, title: '你的真实身份（仅自己可见）' };
+}
+
 /** 主入口：由 store 状态 + 交互草稿 + 单调 now 产出整套显示模型（纯函数） */
 export function buildViewModel(state: ClientState, draft: InteractionState, now: number): ViewModel {
   const active = state.game.activePrompt;
@@ -419,6 +549,11 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   const chosenTargets = new Set(draft.play.targets);
   const chosenSeats = new Set(draft.selectedSeats);
   const ordinals = viewer ? ordinalsFrom(viewer, viewerSeat) : new Map<number, string>();
+  const outcomeRoles = new Map<number, RoleKey>((state.game.outcome?.revealedRoles ?? []).map((row) => [row.seat, row.role]));
+  const identityMarks = state.game.identityMarks;
+  const selectionOpen = request?.kind === 'choice' && request.skill === 'general-selection';
+  // S48-01：除进行中/未终局/非选将面板外，还须权威 ViewerState 中本人武将已选定（game-started 后）。
+  const markableEnabled = state.connection.phase === 'playing' && state.game.outcome === undefined && !selectionOpen && selfGeneralSelected(self);
   const seats: SeatView[] = (viewer?.players ?? []).map((player) => {
     const selectable =
       request?.kind === 'choose-player'
@@ -439,8 +574,13 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
       ...(title ? { title } : {}),
       ...(ord !== undefined ? { ordinal: ord } : {}),
       ...(frame !== undefined ? { frame } : {}),
+      identity: buildSeatIdentity(player, viewerSeat, identityMarks, outcomeRoles.get(player.seat), markableEnabled),
     };
   });
+  const selfRole: RoleKey | null = self
+    ? (self.role ?? outcomeRoles.get(self.seat) ?? (self.isLord ? 'lord' : null))
+    : null;
+  const selfIdentity = buildSelfIdentity(selfRole);
 
   const matched = status?.matched;
   const viewText = mode && status && draft.play.viewAs
@@ -476,6 +616,7 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   const table: TableView = {
     hand,
     seats,
+    ...(selfIdentity ? { selfIdentity } : {}),
     confirmEnabled: request ? canConfirmDraft(draft, request) : false,
     cancelEnabled: request !== undefined && request.view.cancelAllowed && !draft.submitting,
     played: playback.feed,
@@ -494,7 +635,22 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   };
 
   const reveal = buildReveal(state);
-  const chooser = request && !reveal ? buildChooser(request, display) : undefined;
+  let chooser = request && !reveal ? buildChooser(request, display) : undefined;
+  if (chooser && request?.kind === 'choice' && request.skill === 'general-selection' && selfIdentity && viewer) {
+    const lord = viewer.players.find((player) => player.isLord || player.role === 'lord' || outcomeRoles.get(player.seat) === 'lord');
+    if (lord) {
+      chooser = {
+        ...chooser,
+        identity: {
+          self: selfIdentity,
+          lordSeat: lord.seat,
+          lordName: lord.name,
+          lordIsSelf: lord.seat === viewerSeat,
+          lordLabel: lord.seat === viewerSeat ? '主公：你' : `主公：${lord.name}`,
+        },
+      };
+    }
+  }
   const guanxing = request?.kind === 'guanxing' && !reveal ? buildGuanxing(request, draft, display) : undefined;
   const fault = buildFault(state);
 
