@@ -16,6 +16,7 @@ import {
   AUTO_STARTED_VALUE,
   DEFAULT_SETUP,
   MODE_CHOICES,
+  SETUP_DISPLAY,
   SETUP_NOTE,
   TIMER_CHOICES,
   UNLIMITED_LABEL,
@@ -64,6 +65,28 @@ describe('web client setup · 表单常量与 shared 口径一致', () => {
     }
     expect(AUTO_STARTED_KEY).toBe('sgs.autoStarted');
     expect(AUTO_STARTED_VALUE).toBe('1');
+  });
+
+  it('phase49 M1 展示副句集中映射：不改真值顺序，开机画面短句齐全、默认仍 1v1 + 30 秒', () => {
+    expect(DEFAULT_SETUP).toEqual({ mode: '1v1', timer: 30 });
+    expect(MODE_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([['1v1', '1v1 人机'], ['identity5', '5 人身份局']]);
+    expect(TIMER_CHOICES.map((choice) => [choice.value, choice.label])).toEqual([[30, '30 秒'], [60, '60 秒'], [120, '120 秒'], ['unlimited', '不限时']]);
+    expect(SETUP_DISPLAY).toEqual({
+      kicker: '一卷山河 · 单机身份对战',
+      english: 'INK & RIVER',
+      titleLead: '三国',
+      titleAccent: '杀',
+      poem: '大江东去　浪花淘尽英雄',
+      chapter: '卷壹 · 向晚',
+      modeLegend: '对局模式',
+      modeHint: '择一局，入此山河',
+      timerLegend: '操作时限',
+      timerHint: '每次询问独立计时',
+      modeLines: { '1v1': '一将当关 · 与电脑单挑', identity5: '五人同席 · 各怀心事' },
+      start: '开始游戏',
+      connecting: '正在连接…',
+      footnote: '单机对局 · 其余席位由电脑执掌 · 无需登录',
+    });
   });
 
   it('formatCountdown 向上取整并夹在 0；timerBannerLabel 有限/不限时', () => {

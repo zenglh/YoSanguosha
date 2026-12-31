@@ -204,8 +204,17 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
       onPace: () => togglePace(),
       onRestart: () => handleRestart(),
       onChangeSetup: () => returnToSetup(),
-      onGracePick: (cardId) => {
-        controller.clickGraceCard(cardId, state.game.grace, viewerSeat());
+      // phase49 M3：中央选牌/五谷全部先改本机草稿（零协议帧），唯一确认按钮才提交。
+      onPick: (key) => {
+        controller.pick(key, state.game.grace, viewerSeat());
+        refreshUi();
+      },
+      onPickConfirm: () => {
+        controller.confirm(state.game.grace, viewerSeat());
+        refreshUi();
+      },
+      onPickClear: () => {
+        controller.clearPick();
         refreshUi();
       },
       onViewAsIntent: (intent) => {
@@ -254,7 +263,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     if (destroyed) return;
     // 只刷计时显示节点（banner / 全屏面板 / 观星 timer），不整套 sync、不重建候选、到 0 不发送
     const vm = buildViewModel(state, controller.getState(), now());
-    table.syncTimer(vm.table.banner);
+    table.syncTimer(vm.table.banner, vm.pick);
     gx.updateTimer(vm.guanxing?.timer);
   });
 
@@ -267,7 +276,9 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (destroyed || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape') {
-      if (controller.getState().play.viewAs !== null) {
+      // phase49 M3：中央选牌/五谷草稿只清本机高亮（零帧，不发放弃）；ViewAs 仍退出原位模式。
+      const draft = controller.getState();
+      if (draft.play.viewAs !== null || draft.pick?.selected !== undefined) {
         event.preventDefault();
         controller.escape();
         refreshUi();
@@ -276,6 +287,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     }
     if (event.key === 'q' || event.key === 'Q') {
       if (!state.game.activePrompt) return;
+      if (controller.getState().promptKind === 'choose-card') return;
       const vm = buildViewModel(state, controller.getState(), now());
       const first = vm.table.skillButtons.find((button) => button.enabled);
       if (!first) return;
@@ -402,6 +414,11 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
 
   function handleSetupStart(setup: GameSetup, prefillSeed: number | undefined): void {
     currentPreset = setup;
+    // phase49 M1：点开始即进入连接态并恢复独立日志列；setup-connecting 让设置画布按舞台容器等比收进左列，
+    // 不再用整屏视口单位硬裁。失败由 presentSetup 重建并回整屏 setup-active；选将/牌局由 Table.mount 清连接态。
+    const root = stage?.parentElement ?? document.body;
+    root.classList.remove('setup-active');
+    root.classList.add('setup-connecting');
     const startSetup = formStartSetup(setup.mode, setup.timer, prefillSeed);
     startNewConnection(startSetup);
   }
@@ -749,9 +766,16 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
   function paintCurrent(): void {
     if (destroyed) return;
     const active = state.game.activePrompt;
+    const closed = state.game.lastPromptClosed;
+    // phase49 F49-01：权威五谷态先对账（Picked 接管/他人选走/Finished/终局 → 清已确认 pending）；
+    // promptClosed 只在 answered 时保活已确认乐观，timeout/cancelled/新局/无关闭信息一律清。
+    controller.reconcileGraceAuthority(state.game.outcome !== undefined ? undefined : state.game.grace, viewerSeat());
     controller.syncPrompt(
       active
         ? { requestId: active.requestId, prompt: active.prompt, timer: active.timer }
+        : undefined,
+      active === undefined && state.game.outcome === undefined && closed !== undefined
+        ? { requestId: closed.requestId, reason: closed.reason }
         : undefined,
     );
     const placeholder = state.game.viewer ? undefined : placeholderForStarted();
@@ -768,7 +792,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
       chooserShown = true;
       return;
     }
-    table.sync(vm.table);
+    table.sync(vm.table, vm.pick);
     table.showNotice(vm.notice);
 
     if (vm.reveal) {
@@ -778,7 +802,11 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     } else if (vm.chooser) {
       gx.close();
       table.showChooser(vm.chooser, (value) => {
+        // general-selection：choose 只改本机草稿；其它 choice/choose-card 仍即时提交（phase49 M1）。
         controller.choose(value);
+        refreshUi();
+      }, () => {
+        controller.confirm();
         refreshUi();
       });
       chooserShown = true;
@@ -869,6 +897,9 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
+      const root = stage?.parentElement ?? document.body;
+      root.classList.remove('setup-active');
+      root.classList.remove('setup-connecting');
       window.removeEventListener('keydown', onKeyDown);
       replay.abort();
       stopTimer();

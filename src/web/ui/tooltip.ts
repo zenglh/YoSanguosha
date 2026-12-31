@@ -32,6 +32,10 @@ export interface Placement {
 
 export const TOOLTIP_MARGIN = 8;
 export const TOOLTIP_GAP = 16;
+/** phase49 M1：选将纸签与悬停牌顶的留白；也是翻到下方/侧边的间距。 */
+export const TOOLTIP_ABOVE_GAP = 20;
+
+export type AbovePlacement = Placement & { readonly placement: 'above' | 'below' | 'right' | 'left' };
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(value, max));
@@ -65,9 +69,49 @@ export function placeAnchored(anchor: Box, size: Size, viewport: Viewport): Plac
   return { left: Math.round(left), top: Math.round(top) };
 }
 
+/**
+ * phase49 M1：选将纸签默认浮在牌正上方居中，与牌顶留 TOOLTIP_ABOVE_GAP。
+ * 上方空间不足则优先翻到正下方；仍不足时试右侧、左侧；全放不下回退夹在视口内。
+ * 返回的 placement 供 CSS 把指向三角翻到正确一边。纯函数，node 可穷举边界。
+ */
+export function placeAboveAnchor(anchor: Box, size: Size, viewport: Viewport): AbovePlacement {
+  const maxLeft = Math.max(TOOLTIP_MARGIN, viewport.width - size.width - TOOLTIP_MARGIN);
+  const maxTop = Math.max(TOOLTIP_MARGIN, viewport.height - size.height - TOOLTIP_MARGIN);
+  const centeredLeft = clamp(anchor.left + (anchor.right - anchor.left - size.width) / 2, TOOLTIP_MARGIN, maxLeft);
+  const above = anchor.top - TOOLTIP_ABOVE_GAP - size.height;
+  if (above >= TOOLTIP_MARGIN) {
+    return { left: Math.round(centeredLeft), top: Math.round(clamp(above, TOOLTIP_MARGIN, maxTop)), placement: 'above' };
+  }
+  const below = anchor.bottom + TOOLTIP_ABOVE_GAP;
+  if (below + size.height <= viewport.height - TOOLTIP_MARGIN) {
+    return { left: Math.round(centeredLeft), top: Math.round(below), placement: 'below' };
+  }
+  const centeredTop = clamp(anchor.top + (anchor.bottom - anchor.top - size.height) / 2, TOOLTIP_MARGIN, maxTop);
+  const right = anchor.right + TOOLTIP_ABOVE_GAP;
+  if (right + size.width <= viewport.width - TOOLTIP_MARGIN) {
+    return { left: Math.round(right), top: Math.round(centeredTop), placement: 'right' };
+  }
+  const left = anchor.left - TOOLTIP_ABOVE_GAP - size.width;
+  if (left >= TOOLTIP_MARGIN) {
+    return { left: Math.round(left), top: Math.round(centeredTop), placement: 'left' };
+  }
+  return { left: Math.round(centeredLeft), top: Math.round(clamp(above, TOOLTIP_MARGIN, maxTop)), placement: 'above' };
+}
+
 export class InfoTooltip {
   private readonly root: HTMLElement;
+  /** 纸签指针三角是 root 的兄弟（root 需要 overflow-y:auto 防大字体/极小窗裁正文，伪元素会被滚动容器裁掉）。 */
+  private readonly arrow: HTMLElement;
   private current: TooltipModel | null = null;
+  /** 当前由 aria-describedby 关联到纸签的候选（仅选将悬停/聚焦时存在；隐藏即清） */
+  private described: HTMLElement | null = null;
+
+  private setDescribed(node: HTMLElement | null): void {
+    if (this.described === node) return;
+    if (this.described && this.described.getAttribute('aria-describedby') === 'uiTooltip') this.described.removeAttribute('aria-describedby');
+    this.described = node;
+    if (node) node.setAttribute('aria-describedby', 'uiTooltip');
+  }
 
   /**
    * phase41 布局边界：信息卡挂在**牌桌舞台**内（不再 append 到 body），`position:absolute`
@@ -79,7 +123,11 @@ export class InfoTooltip {
     this.root.className = 'ui-tooltip';
     this.root.setAttribute('role', 'tooltip');
     this.root.hidden = true;
-    this.host.append(this.root);
+    this.arrow = document.createElement('div');
+    this.arrow.className = 'ui-tooltip-arrow';
+    this.arrow.setAttribute('aria-hidden', 'true');
+    this.arrow.hidden = true;
+    this.host.append(this.root, this.arrow);
   }
 
   /** 舞台在视口里的矩形：既是相对定位原点，也是夹取边界 */
@@ -123,14 +171,22 @@ export class InfoTooltip {
 
   show(model: TooltipModel, x: number, y: number): void {
     this.paint(model);
+    this.setDescribed(null);
+    this.arrow.hidden = true;
     this.root.hidden = false;
+    delete this.root.dataset.variant;
+    delete this.root.dataset.placement;
     this.move(x, y);
   }
 
   /** 锚定到元素矩形（选将候选卡，视口坐标）：同一模型重复调用不重建内容、位置不变 */
   showAnchored(model: TooltipModel, anchor: Box): void {
     this.paint(model);
+    this.setDescribed(null);
+    this.arrow.hidden = true;
     this.root.hidden = false;
+    delete this.root.dataset.variant;
+    delete this.root.dataset.placement;
     const { rect: host, viewport } = this.hostBox();
     const local: Box = {
       left: anchor.left - host.left,
@@ -142,6 +198,44 @@ export class InfoTooltip {
     const placed = placeAnchored(local, size, viewport);
     this.root.style.left = `${placed.left}px`;
     this.root.style.top = `${placed.top}px`;
+  }
+
+  /** phase49 M1：选将纸签锚在整张原版武将牌正上方；带 variant 给纸面专属排版。 */
+  showAboveAnchor(model: TooltipModel, anchor: Box, describedBy?: HTMLElement): void {
+    this.paint(model);
+    this.setDescribed(describedBy ?? null);
+    this.root.hidden = false;
+    this.root.dataset.variant = 'general-lineup';
+    const { rect: host, viewport } = this.hostBox();
+    const local: Box = {
+      left: anchor.left - host.left,
+      top: anchor.top - host.top,
+      right: anchor.right - host.left,
+      bottom: anchor.bottom - host.top,
+    };
+    const size = this.root.getBoundingClientRect();
+    const placed = placeAboveAnchor(local, size, viewport);
+    this.root.dataset.placement = placed.placement;
+    this.root.style.left = `${placed.left}px`;
+    this.root.style.top = `${placed.top}px`;
+    const anchorCenter = (local.left + local.right) / 2;
+    const arrow = Math.max(18, Math.min(size.width - 18, anchorCenter - placed.left));
+    this.root.style.setProperty('--tip-arrow-left', `${Math.round(arrow)}px`);
+    const anchorMiddle = (local.top + local.bottom) / 2;
+    const arrowY = Math.max(18, Math.min(size.height - 18, anchorMiddle - placed.top));
+    this.root.style.setProperty('--tip-arrow-top', `${Math.round(arrowY)}px`);
+    // 13×13 方块旋转 45° 成菱形（半对角约 9.19px）；中心压进纸边 3.5px，只露出约 5.7px 的小尖。
+    const half = 6.5;
+    let ax: number;
+    let ay: number;
+    if (placed.placement === 'above') { ax = placed.left + arrow - half; ay = placed.top + size.height - 10; }
+    else if (placed.placement === 'below') { ax = placed.left + arrow - half; ay = placed.top - 3; }
+    else if (placed.placement === 'left') { ax = placed.left + size.width - 10; ay = placed.top + arrowY - half; }
+    else { ax = placed.left - 3; ay = placed.top + arrowY - half; }
+    this.arrow.dataset.placement = placed.placement;
+    this.arrow.style.left = `${Math.round(ax * 100) / 100}px`;
+    this.arrow.style.top = `${Math.round(ay * 100) / 100}px`;
+    this.arrow.hidden = false;
   }
 
   /** x/y 是视口坐标（MouseEvent.clientX/Y）；换算成相对牌桌舞台的坐标后夹在舞台内 */
@@ -156,6 +250,11 @@ export class InfoTooltip {
 
   hide(): void {
     this.current = null;
+    this.setDescribed(null);
     this.root.hidden = true;
+    this.arrow.hidden = true;
+    delete this.arrow.dataset.placement;
+    delete this.root.dataset.variant;
+    delete this.root.dataset.placement;
   }
 }

@@ -3,15 +3,20 @@ import { equipmentTooltip, generalTooltip, judgmentTooltip } from '../client/inf
 import type { TooltipModel } from '../client/info';
 import { InfoTooltip } from './tooltip';
 import { judgeTapAttrs } from '../client/skills';
-import { cardFaceMark, cardLabel, cardName, roleLabel } from '../../shared/names';
+import { cardFaceMark, cardLabel, roleLabel } from '../../shared/names';
 import { describeUse } from '../client/playback';
-import { DEFAULT_SETUP, MODE_CHOICES, SETUP_NOTE, TIMER_CHOICES, parseModePreset, parseTimerPreset } from '../client/setup';
+import { DEFAULT_SETUP, MODE_CHOICES, SETUP_DISPLAY, SETUP_NOTE, TIMER_CHOICES, parseModePreset, parseTimerPreset } from '../client/setup';
 import type { GameSetup } from '../client/setup';
 import { fitScale } from './stage';
 import { handHeaderText } from '../client/view-model';
 import { PointerLatch } from '../client/pointer-latch';
+import { describeHp } from '../client/hp-hud';
+import { bannerLineCount, layoutSeatColumns } from '../client/table-layout';
+import { CARD_BACK_SRC, CARD_FACE_SRC, EQUIP_FALLBACK_SRC, GENERAL_ART_SRC, cardFaceSrc, equipFaceSrc } from './card-art';
 import type { Pace } from '../client/pace';
 import type { BannerView, ChooserIdentityModel, ChooserModel, RevealModel, TableView } from '../client/view-model';
+import type { CentralPickModel } from '../client/pick';
+import { CentralPick } from './central-pick';
 
 export type {
   BannerView,
@@ -49,8 +54,12 @@ export interface TableCallbacks {
   onPace(): void;
   onRestart(): void;
   onChangeSetup(): void;
-  /** 点五谷区一张可选的亮牌（由 app 按当前询问校验并立即应答） */
-  onGracePick(cardId: number): void;
+  /** phase49 M3：中央选牌/五谷点选一张牌（只改本机草稿，零协议帧） */
+  onPick(key: string): void;
+  /** 中央选牌/五谷唯一确认按钮 */
+  onPickConfirm(): void;
+  /** Esc/右键/空白：清本机高亮 */
+  onPickClear(): void;
   /** 同源多意图分支（连环 使用/重铸） */
   onViewAsIntent(intent: 'use' | 'recast'): void;
   /** phase48：点击/键盘激活未公开对手座位的本地身份徽章，循环本地猜测标记（仅本地 UI，不发协议） */
@@ -65,26 +74,7 @@ interface ChooserItem {
   readonly value?: string;
 }
 
-const CARD_FACE = (objectName: string) => `/assets/image/card/${objectName}.png`;
-const FULL_ART = (objectName: string) => `/assets/image/full/${objectName}.png`;
-const GENERAL_CARD = (objectName: string) => `/assets/image/general/${objectName}.jpg`;
-/** 出牌区的大牌图；不全（见 `scripts/sync-assets.mjs` 的映射），缺图由调用方回退 */
-const bigCardSrc = (objectName: string) => `/assets/image/big-card/${objectName}.png`;
-/** 已知没有独立大牌图的牌（public/assets/image/big-card 实测缺 Blade/Halberd）：直接回退普通卡面，避免先请求 404 再 onerror。 */
-const NO_BIG_CARD = new Set(['Blade', 'Halberd']);
-const PHASE_ICON = (phase: string) => `/assets/image/phase/${phase}.png`;
-const ROLE_ICON = (role: string) => `/assets/image/role/${role}.png`;
-
-/** 阶段 → 阶段条图标名（与 `public/assets/image/phase/` 的文件名对应） */
-const PHASE_FILE: Readonly<Record<string, string>> = {
-  roundStart: 'round_start',
-  start: 'start',
-  judge: 'judge',
-  draw: 'draw',
-  play: 'play',
-  discard: 'discard',
-  finish: 'finish',
-};
+const CARD_FACE = CARD_FACE_SRC;
 
 export class Table {
   private readonly tiles = new Map<number, HTMLElement>();
@@ -99,6 +89,7 @@ export class Table {
   private phaseIcon!: HTMLImageElement;
   private played!: HTMLElement;
   private subtitle!: HTMLElement;
+  private stageTitle!: HTMLElement;
   private judgeBox!: HTMLElement;
   private banner!: HTMLElement;
   private bannerText!: HTMLElement;
@@ -123,16 +114,19 @@ export class Table {
   /** phase44：全屏选择面板也显示当前人类操作的时限（选将/技能选项等原本走 HumanAgent 30 秒超时） */
   private chooserTimer!: HTMLElement;
   private chooserRow!: HTMLElement;
+  /** phase49 M1：极简点将唯一确认钮；仅 general-lineup 显示，其它面板/终局/断线仍走旧结构。 */
+  private chooserConfirm!: HTMLButtonElement;
+  private onChooserConfirm: (() => void) | null = null;
+  /** 极简点将已建的候选签名：同一 requestId 下只原地改选中/锁，不重建节点以保焦点。 */
+  private lineupSignature = '';
   private paceButton!: HTMLButtonElement;
   private chooserBody!: HTMLElement;
   private restartRow!: HTMLElement;
   private restartButton!: HTMLButtonElement;
   /** phase44：终局次级入口「更改设置」（不抢主按钮「重新开始」） */
   private changeSetupButton!: HTMLButtonElement;
-  /** phase42：五谷丰登公共亮牌区（常驻节点；无五谷时隐藏，重开由 mount 重建） */
-  private graceZone!: HTMLElement;
-  private graceTitle!: HTMLElement;
-  private graceRow!: HTMLElement;
+  /** phase49 M3：中央选牌 / 五谷明牌舞台（每次 mount 新建；只在对应模型存在时显示） */
+  private centralPick!: CentralPick;
   /**
    * 重开后的指针短闩（单调时钟 performance.now() 滑动静默期）：只吞真实指针产生的候选点击
    * （click.detail > 0），每吞一次续期；键盘 Enter/Space 的原生 click（detail === 0）立即放行。
@@ -168,6 +162,11 @@ export class Table {
     this.infoModels.clear();
     this.tiles.clear();
     this.onPick = null;
+    this.onChooserConfirm = null;
+    this.lineupSignature = '';
+    this.stage.parentElement?.classList.remove('setup-active');
+    this.stage.parentElement?.classList.remove('setup-connecting');
+    this.stage.parentElement?.classList.add('table-live');
     this.playedSeq = -1;
     this.bannerKey = '';
     this.knownSeqs = new Set();
@@ -188,20 +187,12 @@ export class Table {
     const piles = el('div', 'piles');
     piles.append(pile('牌堆', 'back'), pile('弃牌', 'back'));
     this.subtitle = el('div', 'subtitle');
+    this.stageTitle = el('div', 'stage-title');
     this.judgeBox = el('div', 'judgebox');
     this.played = el('div', 'playzone');
-    center.append(this.subtitle, piles, this.judgeBox, this.played);
-    // phase42：五谷区挂在整条 .band 上（position:absolute 居中覆盖中央带）：亮 N 张时横跨
-    // 座位列临时让位，窄窗也能排下/横滚，不压日志栏（兄弟节点）也不动底部手牌与按钮。
-    this.graceZone = el('section', 'gracezone');
-    this.graceZone.id = 'graceZone';
-    this.graceZone.setAttribute('role', 'region');
-    this.graceZone.setAttribute('aria-label', '五谷丰登亮牌区');
-    this.graceZone.setAttribute('aria-hidden', 'true');
-    this.graceTitle = el('div', 'grace-title');
-    this.graceRow = el('div', 'grace-row');
-    this.graceZone.append(this.graceTitle, this.graceRow);
-    band.append(sideLeft, center, sideRight, this.graceZone);
+    center.append(this.stageTitle, this.subtitle, piles, this.judgeBox, this.played);
+    // phase49 M3：五谷明牌区不再是独立旧暗面板，统一由 #centralPick（tail 挂到 stage）复用中央视觉。
+    band.append(sideLeft, center, sideRight);
     // 等待/响应提示条：放在牌桌与看板之间，靠近玩家视线落点
     this.banner = el('div', 'banner');
     this.bannerText = el('div', 'text');
@@ -217,7 +208,13 @@ export class Table {
     this.infobar = el('div', 'infobar');
     const selfbar = el('div', 'selfbar');
     this.selfbar = selfbar;
-    this.selfCard = el('div', 'gcard');
+    this.selfCard = el('div', 'gcard general-frame');
+    const selfImg = document.createElement('img');
+    selfImg.className = 'real-general';
+    selfImg.alt = '';
+    selfImg.draggable = false;
+    selfImg.hidden = true;
+    this.selfCard.append(selfImg, createHpMeter());
     // 人类自己的看板也能作为目标（1v1【借刀杀人】的第二个合法目标就是使用者自己）：
     // 与对手座位走同一个回调，是否真的可点由 view.seats 里的 selectable/targeted 决定。
     const selfSeat = humanSeat;
@@ -270,13 +267,24 @@ export class Table {
     this.chooserIdentity.setAttribute('aria-label', '身份信息');
     this.chooserIdentity.hidden = true;
     this.chooserTitle = el('div', 'title');
+    this.chooserTitle.id = 'chooserTitle';
     this.chooserTimer = el('div', 'overlay-timer chooser-timer');
+    this.chooserTimer.id = 'chooserTimer';
     this.chooserTimer.hidden = true;
     this.chooserTimer.dataset.timer = 'none';
     this.chooserTimer.setAttribute('role', 'timer');
     this.chooserRow = el('div', 'row');
+    this.chooserRow.id = 'chooserRow';
     // 终局揭晓层的「重新开始」是真按钮：独立于每帧重建的选项行，监听只绑一次；
     // 仅 showReveal 时取消 hidden，进行中/选将时不显示。
+    this.chooserConfirm = button('btn-cinnabar lineup-confirm');
+    this.chooserConfirm.id = 'btnPickGeneralConfirm';
+    this.chooserConfirm.textContent = '确认选择';
+    this.chooserConfirm.hidden = true;
+    this.chooserConfirm.addEventListener('click', () => {
+      if (this.chooserConfirm.disabled) return;
+      this.onChooserConfirm?.();
+    });
     this.restartRow = el('div', 'restart-row');
     this.restartRow.hidden = true;
     this.restartButton = button('restart-btn');
@@ -294,27 +302,34 @@ export class Table {
     this.changeSetupButton.addEventListener('click', () => this.callbacks.onChangeSetup());
     this.restartRow.append(this.restartButton, this.changeSetupButton);
     // 内层 body 用 margin-block:auto 做安全居中：内容装得下时居中，溢出时从顶部开始可滚（不会把标题/首排顶出可滚区）
-    this.chooserBody.append(this.chooserIdentity, this.chooserTitle, this.chooserTimer, this.chooserRow, this.restartRow);
+    this.chooserBody.append(this.chooserIdentity, this.chooserTitle, this.chooserTimer, this.chooserRow, this.chooserConfirm, this.restartRow);
     this.chooser.append(this.chooserBody);
     stage.append(this.chooser);
+    // phase49 M3：中央选牌/五谷明牌舞台（独立模块；按 ViewModel.pick 原地渲染）。
+    this.centralPick = new CentralPick(stage, {
+      onPick: (key) => this.callbacks.onPick(key),
+      onConfirm: () => this.callbacks.onPickConfirm(),
+      onClear: () => this.callbacks.onPickClear(),
+    });
 
-    // 座位分配：**自己**在下方看板；其余按「先上、再左、再右」分三列
+    // 座位分配（phase49 M2）：自己左下；所有对手在上方纸雾看台按纯布局函数排成一行或多行。
+    // sideLeft/sideRight 仅为旧 DOM 兼容保留空壳，不再把对手拆到左右两侧。
     const opponents = orderFrom(players, humanSeat);
-    const topCount = Math.min(3, opponents.length);
-    const rest = opponents.length - topCount;
-    const leftCount = Math.ceil(rest / 2);
-    const columns = [
-      [sideLeft, opponents.slice(0, leftCount)],
-      [rowTop, opponents.slice(leftCount, leftCount + topCount)],
-      [sideRight, opponents.slice(leftCount + topCount)],
-    ] as const;
-
-    for (const [container, group] of columns) {
-      for (const player of group) {
-        const tile = this.buildTile(player);
-        container.append(tile);
-      }
+    const seatLayout = layoutSeatColumns(opponents.length, this.stage.clientWidth || window.innerWidth);
+    rowTop.className = 'row-top foe-stands';
+    rowTop.dataset.density = seatLayout.density;
+    rowTop.dataset.rows = seatLayout.rows.join(',');
+    rowTop.dataset.columns = String(seatLayout.columns);
+    rowTop.style.setProperty('--foe-gap', `${seatLayout.gap}px`);
+    rowTop.style.setProperty('--foe-card-w', `${seatLayout.cardWidth}px`);
+    let cursor = 0;
+    for (const count of seatLayout.rows) {
+      const row = el('div', 'foe-row');
+      for (const player of opponents.slice(cursor, cursor + count)) row.append(this.buildTile(player));
+      cursor += count;
+      rowTop.append(row);
     }
+    void sideLeft; void sideRight;
     // 悬停信息统一委托：座位立绘/装备/判定/自己看板/自己的装备与判定都带 data-info。
     // 信息卡挂在牌桌舞台内；stage.textContent='' 已清掉旧卡，这里每局重建同一个 #uiTooltip（始终只 1 个）。
     this.tooltip = new InfoTooltip(this.stage);
@@ -353,6 +368,8 @@ export class Table {
     this.infoModels.clear();
     this.tiles.clear();
     this.onPick = null;
+    this.onChooserConfirm = null;
+    this.lineupSignature = '';
     this.playedSeq = -1;
     this.bannerKey = '';
     this.knownSeqs = new Set();
@@ -362,7 +379,9 @@ export class Table {
     this.humanSeat = -1;
     this.noticeNode = undefined;
 
-    const panel = el('section', 'setup-panel');
+    // phase49 M1：整屏《江天向晚》原创淡彩插画 + 纸签原生 radio。日志节点仍由 mountLogPanel 挂在并列 #app，
+    // #app.setup-active 仅隐藏该列并让舞台铺满视口；点开始/进牌局后恢复，旧 URL 直启不添该类。
+    const panel = el('section', 'setup-panel setup-screen');
     panel.id = 'setupPanel';
     panel.setAttribute('aria-labelledby', 'setupTitle');
     const form = document.createElement('form');
@@ -371,17 +390,39 @@ export class Table {
     form.noValidate = true;
 
     const head = el('header', 'setup-head');
+    const kicker = el('div', 'setup-kicker');
+    kicker.setAttribute('aria-hidden', 'true');
+    const kickerDot = el('span', 'dot');
+    const kickerText = el('span');
+    kickerText.textContent = SETUP_DISPLAY.kicker;
+    const kickerEn = el('span', 'en');
+    kickerEn.textContent = SETUP_DISPLAY.english;
+    kicker.append(kickerDot, kickerText, kickerEn);
     const title = document.createElement('h2');
     title.id = 'setupTitle';
     title.className = 'setup-title';
-    title.textContent = '开始游戏';
-    const lead = el('p', 'setup-lead');
-    lead.textContent = '选择对局模式和你的每次操作思考时限，再点「开始游戏」。';
-    head.append(title, lead);
+    title.setAttribute('aria-label', `${SETUP_DISPLAY.titleLead}${SETUP_DISPLAY.titleAccent}`);
+    const titleLead = el('span');
+    titleLead.textContent = SETUP_DISPLAY.titleLead;
+    const titleAccent = el('span', 'kill');
+    titleAccent.textContent = SETUP_DISPLAY.titleAccent;
+    title.append(titleLead, titleAccent);
+    const subline = el('p', 'setup-subline');
+    subline.setAttribute('aria-hidden', 'true');
+    const stroke = el('span', 'stroke');
+    const poem = el('span', 'poem');
+    poem.textContent = SETUP_DISPLAY.poem;
+    const tail = el('span', 'tail');
+    tail.textContent = SETUP_DISPLAY.chapter;
+    subline.append(stroke, poem, tail);
+    head.append(kicker, title, subline);
 
+    const controls = el('div', 'setup-controls');
     const buildGroup = (
       groupId: string,
       legendText: string,
+      legendHint: string,
+      ordinal: string,
       name: 'mode' | 'timer',
       choices: readonly { readonly value: string; readonly label: string; readonly description: string }[],
       selected: string,
@@ -390,8 +431,17 @@ export class Table {
       group.className = `setup-group setup-${name}s`;
       group.id = groupId;
       const legend = document.createElement('legend');
-      legend.textContent = legendText;
-      const options = el('div', 'setup-options');
+      const num = el('span', 'setup-legend-num');
+      num.setAttribute('aria-hidden', 'true');
+      num.textContent = ordinal;
+      const legendName = el('span', 'setup-legend-name');
+      legendName.textContent = legendText;
+      const rule = el('span', 'setup-legend-rule');
+      rule.setAttribute('aria-hidden', 'true');
+      const hint = el('span', 'setup-legend-hint');
+      hint.textContent = legendHint;
+      legend.append(num, legendName, rule, hint);
+      const optionsWrap = el('div', 'setup-options');
       for (const choice of choices) {
         const label = el('label', 'setup-option');
         label.dataset.value = choice.value;
@@ -401,6 +451,7 @@ export class Table {
         input.value = choice.value;
         input.id = `setup-${name}-${choice.value}`;
         input.checked = choice.value === selected;
+        input.setAttribute('aria-label', `${choice.label}。${choice.description}`);
         const body = el('span', 'setup-option-body');
         const mark = el('span', 'setup-mark');
         mark.setAttribute('aria-hidden', 'true');
@@ -412,22 +463,26 @@ export class Table {
         text.append(optionTitle, description);
         body.append(mark, text);
         label.append(input, body);
-        options.append(label);
+        optionsWrap.append(label);
       }
-      group.append(legend, options);
+      group.append(legend, optionsWrap);
       return group;
     };
 
     const modeGroup = buildGroup(
       'setupModeGroup',
-      '对局模式',
+      SETUP_DISPLAY.modeLegend,
+      SETUP_DISPLAY.modeHint,
+      '壹',
       'mode',
-      MODE_CHOICES.map((choice) => ({ value: choice.value, label: choice.label, description: choice.description })),
+      MODE_CHOICES.map((choice) => ({ value: choice.value, label: choice.label, description: SETUP_DISPLAY.modeLines[choice.value] })),
       preset.mode,
     );
     const timerGroup = buildGroup(
       'setupTimerGroup',
-      '每次操作思考时限',
+      SETUP_DISPLAY.timerLegend,
+      SETUP_DISPLAY.timerHint,
+      '贰',
       'timer',
       TIMER_CHOICES.map((choice) => ({ value: String(choice.value), label: choice.label, description: choice.description })),
       String(preset.timer),
@@ -439,19 +494,28 @@ export class Table {
     const startButton = button('setup-start');
     startButton.id = 'btnStartGame';
     startButton.type = 'submit';
-    startButton.textContent = '开始游戏';
+    const startLabel = el('span', 'setup-start-label');
+    startLabel.textContent = SETUP_DISPLAY.start;
+    const startArrow = el('span', 'setup-arrow');
+    startArrow.setAttribute('aria-hidden', 'true');
+    startButton.append(startLabel, startArrow);
+    const footnote = el('p', 'setup-footnote');
+    footnote.textContent = SETUP_DISPLAY.footnote;
     actions.append(startButton);
+    controls.append(modeGroup, timerGroup, note, actions, footnote);
 
     const noticeNode = options?.notice
       ? (() => {
-          const p = el('p', 'setup-note setup-error');
+          const p = el('p', 'setup-error');
           p.id = 'setupError';
           p.setAttribute('role', 'alert');
           p.textContent = options.notice ?? '';
           return p;
         })()
       : undefined;
-    form.append(head, modeGroup, timerGroup, note, ...(noticeNode ? [noticeNode] : []), actions);
+    // 错误条绝对浮在控件区上方，不挤动按钮/改变布局；role=alert 同步读屏。
+    if (noticeNode) actions.append(noticeNode);
+    form.append(head, controls);
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const data = new FormData(form);
@@ -460,12 +524,16 @@ export class Table {
       // 立即给出连接中反馈；异步失败会由 app 重建带错误的新表单并恢复可点按钮
       noticeNode?.remove();
       startButton.disabled = true;
-      startButton.textContent = '正在连接…';
+      startLabel.textContent = SETUP_DISPLAY.connecting;
+      startArrow.hidden = true;
       startButton.setAttribute('aria-busy', 'true');
       onStart({ mode, timer }, this.prefillSeed);
     });
     panel.append(form);
     stage.append(panel);
+    // 设置态 #app.setup-active：隐藏日志列并让舞台铺满。app.handleSetupStart/mount 会移除，失败 presentSetup 重建再加。
+    (stage.parentElement ?? document.body).classList.remove('setup-connecting');
+    (stage.parentElement ?? document.body).classList.add('setup-active');
     this.mountLogPanel();
     // 键盘可达：焦点落在当前选中的模式 radio；Tab 到时限组方向键切换，再 Tab 到唯一主按钮回车/空格开始
     const initial = form.querySelector<HTMLInputElement>('input[name="mode"]:checked');
@@ -484,7 +552,7 @@ export class Table {
     log.setAttribute('aria-label', '对局日志');
     const logHead = el('header', 'loghead');
     const logTitle = document.createElement('h3');
-    logTitle.textContent = '日志';
+    logTitle.textContent = '对局记录';
     this.paceButton = button('logbtn pace');
     this.paceButton.id = 'btnPace';
     this.paceButton.textContent = '节奏：慢';
@@ -523,8 +591,10 @@ export class Table {
       this.tooltip.hide();
       return;
     }
-    // 选将候选锚定在卡片旁（卡内移动位置稳定）；其余信息跟随鼠标（既有行为）
-    if (hit.el.dataset.anchor === 'card') {
+    // 选将候选：phase49 M1 浮在卡片正上方居中（卡内移动位置稳定）；其余信息跟随鼠标（既有行为）
+    if (hit.el.dataset.anchor === 'above') {
+      this.tooltip.showAboveAnchor(hit.model, hit.el.getBoundingClientRect(), hit.el);
+    } else if (hit.el.dataset.anchor === 'card') {
       this.tooltip.showAnchored(hit.model, hit.el.getBoundingClientRect());
     } else {
       this.tooltip.show(hit.model, event.clientX, event.clientY);
@@ -539,7 +609,8 @@ export class Table {
       this.tooltip.hide();
       return;
     }
-    if (anchored) this.tooltip.showAnchored(hit.model, hit.el.getBoundingClientRect());
+    if (hit.el.dataset.anchor === 'above') this.tooltip.showAboveAnchor(hit.model, hit.el.getBoundingClientRect(), hit.el);
+    else if (anchored) this.tooltip.showAnchored(hit.model, hit.el.getBoundingClientRect());
   }
 
   /** 原地更新一帧。**不重建 DOM** */
@@ -567,14 +638,21 @@ export class Table {
     this.noticeNode.textContent = text;
   }
 
-  sync(view: TableView): void {
-    this.tooltip?.hide();
-    this.infoModels.clear();
+  sync(view: TableView, pick?: CentralPickModel): void {
+    // phase49 M1：极简点将的本机草稿每次 toggle/确认都 refresh；不能顺手清掉纸签内容或把仍在悬停/聚焦的纸签熄掉。
+    // 其它旧组件保持原行为（整帧隐藏、全清再重建）；hideChooser/buildChooser 仍会清掉 chooser:*，不泄漏旧题。
+    const keepLineupTips = this.chooser.classList.contains('general-lineup') && this.chooser.classList.contains('open');
+    if (!keepLineupTips) this.tooltip?.hide();
+    if (keepLineupTips) {
+      for (const key of [...this.infoModels.keys()]) if (!key.startsWith('chooser:')) this.infoModels.delete(key);
+    } else {
+      this.infoModels.clear();
+    }
     this.syncTileStates(view);
     this.syncHand(view);
     this.syncSelf(view);
     this.syncCenter(view);
-    this.syncGrace(view);
+    this.syncCentralPick(pick);
     this.syncBanner(view.banner);
     this.syncEffect(view);
     this.drawArrows(view);
@@ -584,8 +662,17 @@ export class Table {
    * phase44：只刷新倒计时显示（底部提示条 + 选择面板内的时限文案），不做整帧重绘。
    * 由 main 的 UI 倒计时 ticker 调用；不重建手牌/选将候选，避免打断焦点、悬停与选择状态。
    */
-  syncTimer(banner: BannerView | undefined): void {
+  syncTimer(banner: BannerView | undefined, pick?: CentralPickModel): void {
     this.syncBanner(banner);
+    this.centralPick?.syncTimer(pick);
+    if (!banner || !this.chooser.classList.contains('open') || this.chooser.classList.contains('reveal')) return;
+    // phase49 M1：选将牌阵的顶部细字计时只改文本，不重建候选、不抢焦点；有限档 200ms ticker，unlimited 无 ticker。
+    const base = banner.countdownLabel ?? '';
+    const lineup = this.chooser.classList.contains('general-lineup');
+    const label = lineup ? (base ? `选将 · ${base}` : '') : base;
+    this.chooserTimer.textContent = label;
+    this.chooserTimer.hidden = label === '';
+    this.chooserTimer.dataset.timer = banner.countdownMs ? 'finite' : label ? 'unlimited' : 'none';
   }
 
   /** 追加一条结构化日志（`src/web/log.ts` 的 `LogEntry`）。样式按 `kind` 区分 */
@@ -603,11 +690,108 @@ export class Table {
    *
    * 用在**候选不在手牌里**的两类询问上：从目标的区域里选一张牌、二选一。
    */
-  showChooser(model: ChooserModel, onPick: (value: string) => void): void {
+  showChooser(model: ChooserModel, onPick: (value: string) => void, onChooserConfirm?: () => void): void {
+    this.onPick = onPick ?? null;
+    this.onChooserConfirm = onChooserConfirm ?? null;
     const display = model.timer;
+    if (model.presentation === 'general-lineup') {
+      // phase49 M1：五张原版整卡、本机草稿、唯一确认。顶部细字计时随 ticker 轻更新，不重建候选。
+      this.chooser.dataset.presentation = 'general-lineup';
+      this.chooserTitle.textContent = model.title;
+      this.syncTimerNodes(display.countdownLabel ?? '', display.mode === 'finite' ? display.countdownMs : undefined);
+      if (display.countdownLabel) this.chooserTimer.textContent = `选将 · ${display.countdownLabel}`;
+      this.syncChooserIdentity(model.identity);
+      this.renderGeneralLineup(model);
+      return;
+    }
+    delete this.chooser.dataset.presentation;
+    this.onChooserConfirm = null;
+    this.lineupSignature = '';
     this.syncTimerNodes(display.countdownLabel ?? '', display.mode === 'finite' ? display.countdownMs : undefined);
     this.syncChooserIdentity(model.identity);
     this.buildChooser(model.options, onPick, model.title, false);
+  }
+
+  /**
+   * phase49 M1 极简点将：候选按钮只装完整原版武将牌图；同一 requestId 的选中/取消/提交锁只原地改类与 ARIA，
+   * 不重建节点，保住 Tab 焦点与 pointerLatch。换题或换候选签名才重建。
+   */
+  private renderGeneralLineup(model: ChooserModel): void {
+    const options = model.options;
+    const signature = options.map((option) => option.value ?? '').join('\u0001');
+    const rebuild = !this.chooser.classList.contains('general-lineup') || this.lineupSignature !== signature || this.chooserRow.childElementCount !== options.length;
+    if (rebuild) {
+      this.chooserRow.textContent = '';
+      for (const key of [...this.infoModels.keys()]) if (key.startsWith('chooser:')) this.infoModels.delete(key);
+      options.forEach((option, index) => {
+        const node = document.createElement('button');
+        node.type = 'button';
+        node.className = 'opt general-card';
+        node.dataset.value = option.value ?? '';
+        node.setAttribute('aria-pressed', 'false');
+        if (option.image) {
+          const img = document.createElement('img');
+          img.className = 'real-general';
+          img.src = option.image;
+          img.alt = '';
+          img.draggable = false;
+          node.append(img);
+        } else {
+          // 目录外占位（仅防御性测试夹具）：真实 51 将全部有原版整卡图。
+          const fallback = el('span', 'n');
+          fallback.textContent = option.label;
+          node.append(fallback);
+        }
+        const state = el('span', 'state');
+        const sel = el('span', 'seltext');
+        sel.textContent = '已选';
+        const viewing = el('span', 'hovertext');
+        viewing.textContent = '查看中';
+        state.append(sel, viewing);
+        node.append(state);
+        if (option.info) {
+          const key = `chooser:${index}`;
+          node.dataset.info = key;
+          node.dataset.anchor = 'above';
+          this.infoModels.set(key, option.info);
+        }
+        node.addEventListener('click', (event) => {
+          // phase41 r3 重开滑动静默期只吞真实指针（detail>0），键盘 Enter/Space（detail===0）立即放行。
+          if (this.pointerLatch.shouldSwallow(event.detail, this.now())) {
+            this.chooser.dataset.pointerLatchUntil = String(this.pointerLatch.until);
+            return;
+          }
+          this.pointerLatch.clear();
+          delete this.chooser.dataset.pointerLatchUntil;
+          this.onPick?.(option.value ?? '');
+        });
+        this.chooserRow.append(node);
+      });
+      this.lineupSignature = signature;
+    }
+    const buttons = [...this.chooserRow.querySelectorAll<HTMLButtonElement>('button.opt.general-card')];
+    buttons.forEach((button, index) => {
+      const option = options[index];
+      if (!option) return;
+      const on = option.selected === true;
+      button.classList.toggle('is-selected', on);
+      button.setAttribute('aria-pressed', String(on));
+      button.disabled = model.locked === true;
+      const base = option.sub ? `${option.label}，${option.sub}` : option.label;
+      button.setAttribute('aria-label', on ? `${base}，已选` : base);
+    });
+    this.chooserConfirm.hidden = false;
+    this.chooserConfirm.disabled = model.confirmEnabled !== true;
+    this.chooserConfirm.setAttribute('aria-disabled', String(model.confirmEnabled !== true));
+    this.chooserConfirm.setAttribute('aria-busy', String(model.locked === true));
+    this.chooserConfirm.textContent = '确认选择';
+    // 视觉隐藏但保留在无障碍树与 aria-labelledby：读屏先读「选择你的武将」，再到身份/计时/候选。
+    this.chooserTitle.setAttribute('role', 'heading');
+    this.chooserTitle.setAttribute('aria-level', '2');
+    this.chooser.setAttribute('aria-labelledby', 'chooserTitle');
+    this.chooser.classList.add('general-lineup', 'open');
+    this.chooser.classList.remove('reveal');
+    this.restartRow.hidden = true;
   }
 
   /** 选将面板顶部身份摘要（phase48）：本人真实身份大徽章 + 公开主公；其余面板隐藏清空 */
@@ -645,7 +829,15 @@ export class Table {
     reveal: boolean,
   ): void {
     this.onPick = onPick ?? null;
+    this.onChooserConfirm = null;
+    this.lineupSignature = '';
+    this.chooser.classList.remove('general-lineup');
+    delete this.chooser.dataset.presentation;
+    if (this.chooserConfirm) { this.chooserConfirm.hidden = true; this.chooserConfirm.disabled = true; }
     this.chooserTitle.textContent = title;
+    this.chooserTitle.removeAttribute('role');
+    this.chooserTitle.removeAttribute('aria-level');
+    this.chooser.removeAttribute('aria-labelledby');
     this.chooserRow.textContent = '';
     for (const key of [...this.infoModels.keys()]) {
       if (key.startsWith('chooser:')) this.infoModels.delete(key);
@@ -707,6 +899,7 @@ export class Table {
    */
   showReveal(model: RevealModel): void {
     this.restoreRestartLabels();
+    this.closeCentralPick();
     const rows: ChooserItem[] = model.lines.map((line) => ({
       label: line.label,
       ...(line.sub ? { sub: line.sub } : {}),
@@ -718,6 +911,7 @@ export class Table {
 
   /** 断线/协议错误/重连中遮罩：复用终局揭示层结构（只覆盖 #stage，日志栏仍可读），按钮改为重连/更改设置 */
   showFault(title: string, lines: readonly string[]): void {
+    this.closeCentralPick();
     this.restartButton.textContent = '重新连接并开新局';
     this.restartButton.title = '使用上一局实际设置重新连接并开始一局新游戏（不续玩旧局）';
     this.restartButton.setAttribute('aria-label', '重新连接并开新局');
@@ -757,9 +951,17 @@ export class Table {
 
   hideChooser(): void {
     this.onPick = null;
+    this.onChooserConfirm = null;
+    this.lineupSignature = '';
     this.syncChooserIdentity(undefined);
     this.chooser.classList.remove('open');
     this.chooser.classList.remove('reveal');
+    this.chooser.classList.remove('general-lineup');
+    delete this.chooser.dataset.presentation;
+    this.chooserTitle.removeAttribute('role');
+    this.chooserTitle.removeAttribute('aria-level');
+    this.chooser.removeAttribute('aria-labelledby');
+    if (this.chooserConfirm) { this.chooserConfirm.hidden = true; this.chooserConfirm.disabled = true; }
     this.restartRow.hidden = true;
     this.stage.classList.remove('revealing');
     for (const key of [...this.infoModels.keys()]) {
@@ -781,18 +983,39 @@ export class Table {
   private buildTile(player: PlayerView): HTMLElement {
     const tile = el('div', 'tile');
     tile.dataset.seat = String(player.seat);
-    const art = el('div', 'art');
-    const kingdom = document.createElement('img');
-    kingdom.className = 'k';
-    const role = document.createElement('img');
-    role.className = 'role';
-    const hp = el('div', 'hp');
     const judge = el('div', 'judge');
-    const equips = el('div', 'equips');
+    const body = el('div', 'tile-body');
+    // phase49 M2：外层 .art 只做纸托/投影/命中与悬停锚点；内部 .general-frame 装原版整卡 img + 兄弟 HP HUD。
+    const art = el('div', 'art general-frame');
+    const img = document.createElement('img');
+    img.className = 'real-general';
+    img.alt = '';
+    img.draggable = false;
+    img.hidden = true;
+    const hud = createHpMeter();
+    const face = el('div', 'facebadge');
+    const chain = el('div', 'chainbadge');
+    const buqu = el('div', 'buqu');
+    art.append(img, hud, face, chain, buqu);
+    const meta = el('div', 'tile-meta');
     const handnum = el('div', 'handnum');
-    const handnumBack = document.createElement('img');
-    const handnumText = document.createElement('span');
-    handnum.append(handnumBack, handnumText);
+    const fan = el('span', 'hand-fan');
+    fan.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 4; i += 1) {
+      const back = document.createElement('img');
+      back.src = CARD_BACK_SRC;
+      back.alt = '';
+      back.draggable = false;
+      fan.append(back);
+    }
+    const countText = document.createElement('span');
+    countText.className = 'hand-count';
+    const countLabel = el('span', 'hand-count-label');
+    countLabel.textContent = '手牌 ';
+    const countNum = el('b', 'hand-count-num');
+    countNum.textContent = String(player.handCount);
+    countText.append(countLabel, countNum);
+    handnum.append(fan, countText);
     const name = el('div', 'nm');
     const nameText = el('span', 'nm-text');
     nameText.textContent = player.name;
@@ -807,13 +1030,10 @@ export class Table {
     });
     name.append(nameText, idBadge);
     const ord = el('div', 'ord');
-    const face = el('div', 'facebadge');
-    const chain = el('div', 'chainbadge');
-    const buqu = el('div', 'buqu');
-    const frame = el('div', 'frame');
-    // 序号压在立绘右下角：占一行会把座位的总高度顶高，8 人局装不下
-    art.append(kingdom, role, hp, judge, equips, handnum, ord, face, chain, buqu);
-    tile.append(art, name, frame);
+    const equips = el('div', 'equips');
+    meta.append(name, handnum, equips, ord);
+    body.append(art, meta);
+    tile.append(judge, body);
     const seat = player.seat;
     tile.addEventListener('click', () => this.callbacks.onTile(seat));
     this.tiles.set(player.seat, tile);
@@ -824,9 +1044,11 @@ export class Table {
     const platter = el('div', 'platter');
     this.confirmButton = button('pb confirm');
     this.confirmButton.id = 'btnConfirm';
+    this.confirmButton.textContent = '确认';
     this.confirmButton.addEventListener('click', () => this.callbacks.onConfirm());
     this.cancelButton = button('pb cancel');
     this.cancelButton.id = 'btnCancel';
+    this.cancelButton.textContent = '取消';
     this.cancelButton.addEventListener('click', () => this.callbacks.onCancel());
     platter.append(this.confirmButton, this.cancelButton);
     return platter;
@@ -892,7 +1114,7 @@ export class Table {
       const art = tile.querySelector<HTMLElement>('.art');
       const general = seat.player.generalId;
       if (art) {
-        art.style.backgroundImage = general ? `url("${FULL_ART(general)}")` : '';
+        syncGeneralCard(art, seat.player, general);
         const generalInfo = generalTooltip(seat.player);
         if (generalInfo) {
           const key = `general:${seat.player.seat}`;
@@ -900,42 +1122,10 @@ export class Table {
           this.infoModels.set(key, generalInfo);
         }
       }
-      const kingdom = tile.querySelector<HTMLImageElement>('.k');
-      if (kingdom) {
-        kingdom.src = seat.player.kingdom ? `/assets/image/kingdom/${seat.player.kingdom}.png` : '';
-        kingdom.style.display = seat.player.kingdom ? '' : 'none';
-      }
-      // 身份局的信息集（phase48）：主公公开、本人真实身份、阵亡/终局已揭晓者显示真相；
-      // 其余未公开对手由下方文字徽章显示中性「身份未知」与本地猜测，不再用与真相冲突的图标。
-      const role = tile.querySelector<HTMLImageElement>('.role');
-      if (role) {
-        const ident = seat.identity;
-        if (ident.kind === 'lord') {
-          role.src = ROLE_ICON('lord');
-          role.alt = '主公';
-          role.style.display = '';
-        } else if (ident.kind === 'revealed') {
-          role.removeAttribute('src');
-          role.alt = '';
-          role.style.display = 'none';
-        } else {
-          role.src = ROLE_ICON('unknown');
-          role.alt = '身份未知';
-          role.style.display = '';
-        }
-      }
-      const hp = tile.querySelector<HTMLElement>('.hp');
-      if (hp) renderPips(hp, seat.player.hp, seat.player.maxHp);
-      const handnum = tile.querySelector<HTMLElement>('.handnum span');
-      if (handnum) handnum.textContent = String(seat.player.handCount);
-      // 手牌数的角标底图是**势力色**的；没势力（`phase19` 的局无武将）就不画底色
-      const handnumBack = tile.querySelector<HTMLImageElement>('.handnum img');
-      if (handnumBack) {
-        handnumBack.src = seat.player.kingdom
-          ? `/assets/image/handcard/${seat.player.kingdom}.png`
-          : '';
-        handnumBack.style.display = seat.player.kingdom ? '' : 'none';
-      }
+      const handCount = tile.querySelector<HTMLElement>('.hand-count-num');
+      if (handCount) handCount.textContent = String(seat.player.handCount);
+      const fan = tile.querySelector<HTMLElement>('.hand-fan');
+      if (fan) fan.dataset.count = String(Math.max(0, Math.min(4, seat.player.handCount)));
       const equips = tile.querySelector<HTMLElement>('.equips');
       if (equips) renderEquips(equips, seat.player, this.infoModels);
       const judgeZone = tile.querySelector<HTMLElement>('.judge');
@@ -985,7 +1175,19 @@ export class Table {
       if (!node) {
         node = el('div', 'c');
         node.dataset.card = String(entry.card.id);
-        node.style.backgroundImage = `url("${CARD_FACE(entry.card.objectName)}")`;
+        // phase49 M2：实体手牌容器装真实原版大牌面 img（不裁切/滤镜/改色）；缺图只回退一次原 card 面。
+        const faceImg = document.createElement('img');
+        faceImg.className = 'real-face';
+        faceImg.alt = '';
+        faceImg.draggable = false;
+        faceImg.src = cardFaceSrc(entry.card.objectName);
+        let fellBack = false;
+        faceImg.addEventListener('error', () => {
+          if (fellBack) return;
+          fellBack = true;
+          faceImg.src = CARD_FACE_SRC(entry.card.objectName);
+        });
+        node.append(faceImg);
         node.title = cardLabel(entry.card);
         // phase41：实体手牌直接叠印真实花色符号 + 中文花色名 + 标准点数（卡图是通用牌型图，没有实体牌面角标）。
         // phase43：手牌行只可能有实体牌（虚拟候选不克隆），所有节点都带牌面标识。
@@ -1088,7 +1290,9 @@ export class Table {
     const human: PlayerView = selfSeatView.player;
     // 人类自己的回合：看板亮起来（对手的回合另有座位上的 `playing` 框）
     this.selfbar.classList.toggle('acting', view.turnSeat === human.seat);
-    this.selfCard.style.backgroundImage = human.generalId ? `url("${GENERAL_CARD(human.generalId)}")` : '';
+    syncGeneralCard(this.selfCard, human, human.generalId);
+    this.selfbar.classList.toggle('facedown', human.faceDown === true);
+    this.selfbar.classList.toggle('chained', human.chained === true);
     const selfGeneralInfo = generalTooltip(human);
     if (selfGeneralInfo) {
       const key = `general:${human.seat}`;
@@ -1130,12 +1334,8 @@ export class Table {
     } else {
       this.infobar.append(tag(`你的身份：${roleLabel(human.role ?? undefined)}`));
     }
-    const hpNode = el('div', 'hp');
-    renderPips(hpNode, human.hp, human.maxHp);
-    const hpLine = el('div', 'line');
-    hpLine.append(tag('体力'), hpNode);
+    // phase49 M2：牌外勾玉/体力行退出主牌桌；唯一动态气血显示在原版整卡内的 .hp-hud。
     const info = el('div', 'info');
-    info.append(hpLine);
     const equipLine = el('div', 'line');
     equipLine.append(tag('装备'));
     for (const slot of EQUIP_SLOTS) {
@@ -1144,9 +1344,10 @@ export class Table {
       const card = human.equips.find((equip) => equip.slot === slot)?.card;
       if (card) {
         const img = document.createElement('img');
-        img.src = `/assets/image/equip/${card.objectName}.png`;
+        img.src = equipFaceSrc(card.objectName);
         img.alt = cardLabel(card);
         img.draggable = false;
+        img.addEventListener('error', () => { img.src = EQUIP_FALLBACK_SRC(card.objectName); }, { once: true });
         const key = `equip:${human.seat}:${slot}`;
         slotNode.dataset.info = key;
         this.infoModels.set(key, equipmentTooltip(card.objectName));
@@ -1235,80 +1436,38 @@ export class Table {
     this.syncSkillDock(view);
     this.confirmButton.disabled = !view.confirmEnabled;
     this.cancelButton.disabled = !view.cancelEnabled;
-    // forced 选牌等不可取消的询问：取消钮置灰（CSS 用 disabled 图），悬停说明原因
-    this.cancelButton.title = view.cancelEnabled ? '' : '当前询问不可取消（强制选择）';
-    const phaseFile = PHASE_FILE[human.phase] ?? '';
-    this.phaseIcon.src = phaseFile ? PHASE_ICON(phaseFile) : '';
-    this.phaseIcon.style.display = phaseFile ? '' : 'none';
+    // 主操作纸签：普通确认/取消，自己的出牌阶段在没有待确认选择时把取消语境写成「结束出牌」。
+    const playingTurn = view.turnSeat === human.seat && (view.subtitle ?? '').includes('出牌阶段');
+    this.confirmButton.textContent = '确认';
+    this.confirmButton.title = view.confirmEnabled ? '确认当前选择' : '当前没有可确认的选择';
+    this.cancelButton.textContent = playingTurn && !view.confirmEnabled ? '结束出牌' : '取消';
+    // forced 选牌等不可取消的询问：取消钮置灰，悬停说明原因
+    this.cancelButton.title = view.cancelEnabled ? (this.cancelButton.textContent === '结束出牌' ? '结束你的出牌阶段' : '取消当前询问') : '当前询问不可取消（强制选择）';
+    // 旧相位位图退出主舞台（M2）；阶段文字仍由中央 subtitle/banner 权威显示，不请求 phase PNG。
+    this.phaseIcon.removeAttribute('src');
+    this.phaseIcon.style.display = 'none';
+  }
+
+  /** 终局/断线遮罩打开前先收起中央选牌舞台并撤掉纸雾（防止残留在揭示层下方）。 */
+  private closeCentralPick(): void {
+    this.centralPick?.render(undefined);
+    this.stage.classList.remove('central-active');
+    this.center.classList.remove('hint-direct');
+    this.stage.querySelector<HTMLElement>('.table')?.removeAttribute('inert');
   }
 
   /**
-   * phase42 五谷区：常驻 `#graceZone` 原地更新。按牌 id 复用 `<button class="grace-card">`，
-   * 只改类名/disabled/已选者标签——被选中的牌留在原位灰化，不重建、不移动进手牌。
-   * 可点状态由 main 的纯投影给出（只有轮到人类选时剩余亮牌 selectable）；其余为等待态。
+   * phase49 M3：中央选牌 / 五谷明牌舞台。只在有模型时显示；舞台加 `.central-active` 由 CSS
+   * 淡化/锁住底层手牌/技能/确认取消，右侧日志栏是 #app 的兄弟列，不受影响。
    */
-  private syncGrace(view: TableView): void {
-    const grace = view.grace;
-    this.graceZone.classList.toggle('open', !!grace);
-    this.graceZone.setAttribute('aria-hidden', grace ? 'false' : 'true');
-    this.center.classList.toggle('grace-open', !!grace);
-    if (!grace) {
-      this.graceRow.textContent = '';
-      this.graceTitle.textContent = '';
-      return;
-    }
-    this.graceTitle.textContent = `五谷丰登 · 亮出 ${grace.cards.length} 张`;
-    const wanted = new Map(grace.cards.map((entry) => [entry.card.id, entry]));
-    for (const node of [...this.graceRow.children]) {
-      const id = Number((node as HTMLElement).dataset.card);
-      if (!wanted.has(id)) node.remove();
-    }
-    for (const entry of grace.cards) {
-      let btn = this.graceRow.querySelector<HTMLButtonElement>(`:scope > button[data-card="${entry.card.id}"]`);
-      if (!btn) {
-        btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'grace-card';
-        btn.dataset.card = String(entry.card.id);
-        const face = document.createElement('img');
-        face.className = 'grace-face';
-        face.src = CARD_FACE(entry.card.objectName);
-        face.alt = '';
-        face.draggable = false;
-        const name = el('span', 'grace-name');
-        name.textContent = cardName(entry.card.objectName);
-        const suit = el('span', 'grace-suit');
-        const mark = cardFaceMark(entry.card);
-        if (mark) {
-          suit.textContent = `${mark.symbol}${mark.rank}`;
-          suit.dataset.tone = mark.tone;
-          suit.title = `${mark.suitName}${mark.rank}`;
-        }
-        const taken = el('span', 'grace-taken');
-        taken.hidden = true;
-        btn.append(face, name, suit, taken);
-        btn.addEventListener('click', () => this.callbacks.onGracePick(entry.card.id));
-        this.graceRow.append(btn);
-      }
-      // 按亮出顺序排（已存在的节点 append 会移到正确位置）
-      this.graceRow.append(btn);
-      const takenBy = entry.takenBy;
-      const selectable = entry.selectable && !takenBy;
-      btn.classList.toggle('taken', !!takenBy);
-      btn.classList.toggle('selectable', selectable);
-      btn.classList.toggle('waiting', !takenBy && !selectable);
-      btn.disabled = !selectable;
-      btn.dataset.takenBy = takenBy ? String(takenBy.seat) : '';
-      const label = cardLabel(entry.card);
-      const takenEl = btn.querySelector<HTMLElement>('.grace-taken')!;
-      takenEl.hidden = !takenBy;
-      takenEl.textContent = takenBy ? `${takenBy.name}·已选` : '';
-      btn.setAttribute(
-        'aria-label',
-        takenBy ? `${label}，${takenBy.name}已选` : selectable ? `选择${label}` : `${label}，等待其他角色选择`,
-      );
-      btn.title = takenBy ? `${label}（${takenBy.name}已选）` : selectable ? `${label}：点击选择` : label;
-    }
+  private syncCentralPick(pick: CentralPickModel | undefined): void {
+    const active = pick !== undefined;
+    this.stage.classList.toggle('central-active', active);
+    this.center.classList.toggle('grace-open', pick?.scene === 'grace');
+    // 选牌期间整张底色牌桌 inert：鼠标/键盘/读屏都退到底层；日志栏是 #app 兄弟列不受影响。
+    const tableRoot = this.stage.querySelector<HTMLElement>('.table');
+    if (tableRoot) tableRoot.toggleAttribute('inert', active);
+    this.centralPick.render(pick);
   }
 
   /**
@@ -1317,6 +1476,10 @@ export class Table {
    */
   private syncCenter(view: TableView): void {
     this.subtitle.textContent = view.subtitle ?? '';
+    this.stageTitle.textContent = view.phaseTitle ?? '';
+    this.stageTitle.hidden = !view.phaseTitle;
+    // 有真实出牌展示时让牌面当主角；中央大字/提示退回，不压原版大牌。
+    this.center.classList.toggle('has-played', view.played.length > 0);
 
     const seq = view.played.at(-1)?.seq ?? -1;
     if (seq !== this.playedSeq) {
@@ -1344,7 +1507,7 @@ export class Table {
         const faceObject = entry.card.id < 0 && entry.subcards?.length
           ? entry.subcards[0]!.objectName
           : entry.card.objectName;
-        face.src = NO_BIG_CARD.has(faceObject) ? CARD_FACE(faceObject) : bigCardSrc(faceObject);
+        face.src = cardFaceSrc(faceObject);
         const dir = el('div', 'dir');
         const text = describeUse({ seat: entry.fromSeat, name: entry.fromName }, entry.targets);
         dir.textContent = entry.kind === 'respond' ? `响应 · ${text}` : text;
@@ -1382,9 +1545,13 @@ export class Table {
       this.syncTimerNodes('', undefined);
       this.bannerBar.style.display = 'none';
       this.bannerKey = '';
+      this.center.classList.remove('hint-direct');
+      this.measureBannerLines();
       return;
     }
-    this.banner.className = `banner open ${banner.tone}`;
+    this.banner.className = `banner open ${banner.tone}${banner.variant ? ` ${banner.variant}` : ''}`;
+    // phase49 M3 §3.3.1：普通 play/use-card 直选轻提示时收起大号「出牌阶段」，让牌桌与原牌当主角。
+    this.center.classList.toggle('hint-direct', banner.variant === 'direct');
     if (this.bannerText.textContent !== banner.text) {
       this.bannerText.textContent = banner.text;
     }
@@ -1403,6 +1570,35 @@ export class Table {
       this.bannerBar.style.display = 'none';
     }
     this.bannerKey = key;
+    this.measureBannerLines();
+  }
+
+  /**
+   * phase49 M3b：提示条换行数只作排版标记（---m3-lines 写在 .table 上，CSS 据此把中央大字/出牌叠层上移），
+   * 不改文案、计时、class、ARIA；非浏览器布局环境（无 getClientRects）或空文本按单行处理。
+   */
+  private measureBannerLines(): void {
+    const host = this.banner.parentElement;
+    if (!host) return;
+    if (!this.banner.classList.contains('open')) {
+      delete this.banner.dataset.lines;
+      host.style.removeProperty('--m3-lines');
+      return;
+    }
+    // 内联 .text 的包围盒高度覆盖全部行盒：行数 = 高 / 行高（getClientRects 在部分内联片段只回流出一项）。
+    let lines = 1;
+    if (typeof this.bannerText.getBoundingClientRect === 'function' && typeof getComputedStyle === 'function') {
+      const height = this.bannerText.getBoundingClientRect().height;
+      const lineHeight = parseFloat(getComputedStyle(this.bannerText).lineHeight);
+      lines = bannerLineCount(height, lineHeight);
+    }
+    if (lines > 1) {
+      this.banner.dataset.lines = String(lines);
+      host.style.setProperty('--m3-lines', String(lines));
+    } else {
+      delete this.banner.dataset.lines;
+      host.style.removeProperty('--m3-lines');
+    }
   }
 
   /** phase44：底部提示条与全屏选择面板同步同一份时限文案；不限时只有文字、没有 countdownMs/进度条 */
@@ -1537,14 +1733,73 @@ function pile(label: string, kind: string): HTMLElement {
   return node;
 }
 
-/** 体力勾玉：已失去的用暗色（`hp/0.png`） */
-function renderPips(container: HTMLElement, hp: number, maxHp: number): void {
-  container.textContent = '';
-  for (let i = 0; i < Math.max(maxHp, 0); i += 1) {
-    const img = document.createElement('img');
-    img.src = `/assets/image/hp/${i < hp ? 1 : 0}.png`;
-    container.append(img);
+/** phase49 M2：原版整卡 + 动态气血 HUD 的唯一 DOM 构建/增量入口（对手 .art 与人类 .selfCard 共用）。 */
+function createHpMeter(): HTMLElement {
+  const hud = el('div', 'hp-hud');
+  hud.setAttribute('role', 'meter');
+  hud.setAttribute('aria-label', '体力');
+  hud.setAttribute('aria-valuemin', '0');
+  hud.setAttribute('aria-valuemax', '0');
+  hud.setAttribute('aria-valuenow', '0');
+  hud.hidden = true;
+  return hud;
+}
+
+function syncHpMeter(hud: HTMLElement, player: PlayerView): void {
+  const model = describeHp(player);
+  const maxKey = String(model.max);
+  hud.className = `hp-hud${model.stateClass ? ` ${model.stateClass}` : ''}${model.hasBuqu ? ' has-buqu' : ''}`;
+  hud.dataset.state = model.state;
+  hud.dataset.hp = model.text;
+  hud.setAttribute('role', 'meter');
+  hud.setAttribute('aria-label', `${player.name} 体力`);
+  hud.setAttribute('aria-valuemin', '0');
+  hud.setAttribute('aria-valuemax', String(model.ariaValueMax));
+  hud.setAttribute('aria-valuenow', String(model.ariaValueNow));
+  hud.setAttribute('aria-valuetext', model.ariaValueText);
+  if (hud.dataset.max !== maxKey || !hud.querySelector('.hp-count')) {
+    // 只有权威上限变化（如主公 4→5 / 若愚上限+1）才增删槽节点；整张原版 img 是兄弟节点，从不参与重建。
+    hud.dataset.max = maxKey;
+    const parts: HTMLElement[] = [];
+    for (const state of model.slots) {
+      const slot = document.createElement('i');
+      slot.className = `hp-slot ${state}`;
+      slot.setAttribute('aria-hidden', 'true');
+      parts.push(slot);
+    }
+    const divider = el('span', 'hp-divider');
+    divider.setAttribute('aria-hidden', 'true');
+    const count = el('span', 'hp-count');
+    count.setAttribute('aria-hidden', 'true');
+    count.textContent = model.text;
+    parts.push(divider, count);
+    hud.replaceChildren(...parts);
+    return;
   }
+  const slots = hud.querySelectorAll<HTMLElement>('.hp-slot');
+  model.slots.forEach((state, index) => {
+    const slot = slots[index];
+    if (slot && slot.className !== `hp-slot ${state}`) slot.className = `hp-slot ${state}`;
+  });
+  const count = hud.querySelector<HTMLElement>('.hp-count');
+  if (count && count.textContent !== model.text) count.textContent = model.text;
+}
+
+/** 原图只在 generalId 对应对象变化时换 src；不重建 img、不改 filter/opacity/尺寸。 */
+function syncGeneralCard(container: HTMLElement, player: PlayerView, generalId: string | null): void {
+  const img = container.querySelector<HTMLImageElement>('img.real-general');
+  const hud = container.querySelector<HTMLElement>('.hp-hud');
+  if (!img || !hud) return;
+  if (!generalId) {
+    img.hidden = true;
+    hud.hidden = true;
+    return;
+  }
+  const src = GENERAL_ART_SRC(generalId);
+  if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+  img.hidden = false;
+  hud.hidden = false;
+  syncHpMeter(hud, player);
 }
 
 function renderEquips(container: HTMLElement, player: Pick<PlayerView, 'seat' | 'equips'>, info: Map<string, TooltipModel>): void {
@@ -1553,8 +1808,10 @@ function renderEquips(container: HTMLElement, player: Pick<PlayerView, 'seat' | 
     const card = player.equips.find((equip) => equip.slot === slot)?.card;
     if (!card) continue;
     const img = document.createElement('img');
-    img.src = `/assets/image/equip/${card.objectName}.png`;
+    img.src = equipFaceSrc(card.objectName);
     img.alt = cardLabel(card);
+    img.draggable = false;
+    img.addEventListener('error', () => { img.src = EQUIP_FALLBACK_SRC(card.objectName); }, { once: true });
     const key = `equip:${player.seat}:${slot}`;
     img.dataset.info = key;
     info.set(key, equipmentTooltip(card.objectName));

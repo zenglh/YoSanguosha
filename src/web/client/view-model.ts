@@ -7,8 +7,7 @@ import type {
   RoleKey,
   ViewerState,
 } from '../../protocol';
-import { cardLabel, kingdomLabel, revealGeneralSub, roleLabel } from '../../shared/names';
-import { HIDDEN_HAND_OPTION } from './answers';
+import { cardLabel, cardName, kingdomLabel, revealGeneralSub, roleLabel } from '../../shared/names';
 import { LOCAL_MARK_NOTE, localMarkLabel, selfGeneralSelected, type IdentityMarks, type LocalRoleMark } from './identity';
 import { buildGraceView, type GraceView } from './grace';
 import { generalCandidateTooltip, generalEntry } from './info';
@@ -28,6 +27,7 @@ import {
   type ViewAsPickState,
   type ViewAsStatus,
 } from './plans';
+import { buildCentralPick, type CentralPickModel } from './pick';
 import { startTimerAnchor, timerDisplay, type TimerDisplay } from './timers';
 import { buildSkillButtons, canArmWeapon, type SkillButtonView } from './skills';
 import type { ArrowView, EffectView, PlayedView } from './playback';
@@ -43,6 +43,8 @@ export interface BannerView {
   readonly tone: 'act' | 'danger';
   readonly countdownMs?: number;
   readonly countdownLabel?: string;
+  /** phase49 M3 §3.3.1：普通 play/use-card 的直选轻提示（单行短句）；特殊 purpose/ViewAs 不设。 */
+  readonly variant?: 'direct';
 }
 
 export interface HandView {
@@ -116,6 +118,8 @@ export interface TableView {
   readonly confirmEnabled: boolean;
   readonly cancelEnabled: boolean;
   readonly played: readonly PlayedView[];
+  /** phase49 M2：自己当前权威阶段的中央大字（出牌阶段等）；不替代 playback.subtitle 过程字幕。 */
+  readonly phaseTitle?: string;
   readonly subtitle?: string;
   readonly banner?: BannerView;
   readonly turnSeat?: number;
@@ -138,6 +142,8 @@ export interface ChooserOptionModel {
   readonly info?: TooltipModel;
   /** choice 的值 / choose-card 的 optionId / HIDDEN_HAND_OPTION 哨兵 */
   readonly value: string;
+  /** phase49 M1：仅 general-lineup 候选携带；只读本机草稿，不提前发送 */
+  readonly selected?: boolean;
 }
 
 export interface ChooserModel {
@@ -146,6 +152,12 @@ export interface ChooserModel {
   readonly timer: TimerDisplay;
   /** 仅选将（general-selection）面板携带：本人身份 + 公开主公 */
   readonly identity?: ChooserIdentityModel;
+  /** phase49 M1：general-selection 使用五张原版整卡的极简牌阵；其它 choice / choose-card 不带此字段 */
+  readonly presentation?: 'general-lineup';
+  /** 仅 general-lineup：本机草稿有效且未提交时确认可用 */
+  readonly confirmEnabled?: boolean;
+  /** 仅 general-lineup：已提交等待答复时全部候选与确认锁定 */
+  readonly locked?: boolean;
 }
 
 export interface GuanxingCardModel {
@@ -198,6 +210,8 @@ export interface ViewModel {
   readonly reveal?: RevealModel;
   readonly chooser?: ChooserModel;
   readonly guanxing?: GuanxingModel;
+  /** phase49 M3：中央选牌/五谷明牌模型（`#centralPick` 只读它渲染；无询问/终局/断线时缺省）。 */
+  readonly pick?: CentralPickModel;
   readonly timer: TimerDisplay;
   readonly phase: ConnectionPhase;
   readonly epoch: number;
@@ -263,39 +277,41 @@ function multiSelectable(candidates: readonly number[], chosen: readonly number[
   return chosen.length < max;
 }
 
-function buildChooser(prompt: PromptBody, display: TimerDisplay): ChooserModel | undefined {
+function buildChooser(prompt: PromptBody, display: TimerDisplay, draft?: InteractionState): ChooserModel | undefined {
   if (prompt.kind === 'choice') {
     const title = prompt.view.panelTitle ?? (prompt.skill === 'general-selection' ? '选择你的武将' : '请选择');
     const labels = prompt.view.choiceLabels ?? prompt.choices.map((choice) => ({ value: choice, label: choice }));
-    const options: ChooserOptionModel[] = labels.map((label) => {
-      if (prompt.skill !== 'general-selection') return { label: label.label, value: label.value };
-      const entry = generalEntry(label.value);
-      if (!entry) return { label: label.label, value: label.value };
-      const info = generalCandidateTooltip(entry.objectName);
+    if (prompt.skill === 'general-selection') {
+      const chosen = draft?.generalSelection;
+      const draftValid = chosen !== undefined && prompt.choices.includes(chosen);
+      const locked = draft?.submitting === true;
+      const options: ChooserOptionModel[] = labels.map((label) => {
+        const entry = generalEntry(label.value);
+        const selected = draftValid && label.value === chosen;
+        if (!entry) return { label: label.label, value: label.value, selected };
+        const info = generalCandidateTooltip(entry.objectName);
+        return {
+          label: label.label,
+          sub: `${kingdomLabel(entry.kingdom)} · ${entry.maxHp} 体力`,
+          image: `/assets/image/general/${entry.objectName}.jpg`,
+          ...(info ? { info } : {}),
+          value: label.value,
+          selected,
+        };
+      });
       return {
-        label: label.label,
-        sub: `${kingdomLabel(entry.kingdom)} · ${entry.maxHp} 体力`,
-        image: `/assets/image/general/${entry.objectName}.jpg`,
-        ...(info ? { info } : {}),
-        value: label.value,
+        title,
+        options,
+        timer: display,
+        presentation: 'general-lineup',
+        confirmEnabled: draftValid && !locked,
+        locked,
       };
-    });
-    return { title, options, timer: display };
-  }
-  if (prompt.kind === 'choose-card' && prompt.reason !== 'amazing_grace') {
-    const title = prompt.view.panelTitle ?? '选一张牌';
-    const guzheng = prompt.reason === 'guzheng';
-    const options: ChooserOptionModel[] = prompt.options.map((option) => ({
-      label: cardLabel(option.card),
-      sub: guzheng ? '弃牌堆里此阶段弃置的手牌（固政）' : '区域里的明牌',
-      image: `/assets/image/card/${option.card.objectName}.png`,
-      value: option.optionId,
-    }));
-    if (prompt.handCount > 0) {
-      options.push({ label: '一张手牌', sub: `共 ${prompt.handCount} 张（暗牌）`, value: HIDDEN_HAND_OPTION });
     }
+    const options: ChooserOptionModel[] = labels.map((label) => ({ label: label.label, value: label.value }));
     return { title, options, timer: display };
   }
+  // phase49 M3：choose-card（含五谷与全部非五谷 reason）不再产旧全屏 chooser，改走中央选牌模型 pick。
   return undefined;
 }
 
@@ -471,7 +487,47 @@ export function buildSelfIdentity(role: RoleKey | null): SelfIdentityView | unde
   return { role, text, label: `你的身份：${text}`, title: '你的真实身份（仅自己可见）' };
 }
 
+const TARGET_PHRASE: Readonly<Record<string, string>> = {
+  slash: '请点选一名其他角色',
+  dismantlement: '请点选一名其他角色',
+  snatch: '请点选一名其他角色',
+  duel: '请点选一名其他角色',
+  indulgence: '请点选一名其他角色',
+  fire_attack: '请点选一名有手牌的其他角色',
+};
+
+/**
+ * phase49 M3 §3.3.1：普通 play/use-card 的直选轻提示（只做展示，不自动提交、不改答案路径）。
+ * - 特殊 purpose（借刀/青龙/乱武）与 ViewAs 模式返回 undefined，继续用权威 askText/viewAsBannerText；
+ * - 未选牌：一句轻提示；已选需目标牌：`牌名 · 请点选…`；目标已足可确认：提示显式确认/右键。
+ */
+export function directPlayHint(
+  prompt: Extract<PromptBody, { kind: 'play' | 'use-card' }>,
+  draft: InteractionState,
+): string | undefined {
+  if (prompt.purpose !== undefined) return undefined;
+  if (draft.play.viewAs !== null) return undefined;
+  const candidate = prompt.candidates.find((each) => each.optionId === draft.play.optionId);
+  if (!candidate) {
+    if (draft.submitting) return '已提交，等待服务端处理';
+    if (prompt.kind === 'use-card') return '请选择要使用的牌';
+    return prompt.activeSkills.length > 0 ? '出牌阶段 · 请选一张牌或发动技能' : '出牌阶段 · 请选一张牌';
+  }
+  const name = cardName(candidate.card.objectName);
+  if (draft.submitting) return `${name} · 已提交，等待服务端处理`;
+  if (!candidate.requiresTargets) return `${name} · 点确认或右键已选牌使用`;
+  if (draft.play.targets.length >= candidate.minTargets && !draft.play.pendingQuery && canConfirmDraft(draft, prompt)) {
+    return `${name} · 已选 ${draft.play.targets.length} 个目标，点确认或右键已选牌`;
+  }
+  const phrase = TARGET_PHRASE[candidate.card.objectName] ?? (candidate.minTargets > 1 ? `请点选 ${candidate.minTargets} 名目标` : '请点选一名合法角色');
+  return `${name} · ${phrase}`;
+}
+
 /** 主入口：由 store 状态 + 交互草稿 + 单调 now 产出整套显示模型（纯函数） */
+const PHASE_TITLES: Readonly<Record<string, string>> = {
+  roundStart: '准备阶段', start: '准备阶段', judge: '判定阶段', draw: '摸牌阶段', play: '出牌阶段', discard: '弃牌阶段', finish: '结束阶段',
+};
+
 export function buildViewModel(state: ClientState, draft: InteractionState, now: number): ViewModel {
   const active = state.game.activePrompt;
   const request = active?.prompt;
@@ -520,13 +576,48 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   })();
 
   const submitting = draft.submitting;
+  // phase49 F49-01：活动草稿清掉后，已确认 pending 在无 active prompt 的等待窗继续叠「你·已选」；
+  // 仅在当前仍是同一观察者、且无活动询问时使用；权威 taken 一出现即由 buildGraceView 优先接管。
+  const pendingGrace = draft.confirmedGracePick;
+  const pendingForGrace = request === undefined &&
+    pendingGrace !== undefined &&
+    state.game.grace !== undefined &&
+    (pendingGrace.viewerSeat === undefined || pendingGrace.viewerSeat === viewerSeat)
+    ? pendingGrace
+    : undefined;
+  const graceRequestId = active?.requestId ?? pendingForGrace?.requestId;
+  const rawGrace = buildGraceView(state.game.grace, request, viewerSeat, graceRequestId, draft.graceOptimistic ?? pendingForGrace);
+  const graceView = rawGrace && submitting
+    ? { ...rawGrace, cards: rawGrace.cards.map((card) => ({ ...card, selectable: false })) }
+    : rawGrace;
+  // phase49 M3：中央选牌/五谷打开时底层手牌、装备、技能、底部确认/取消一律不可交互（app 用中央唯一确认）。
+  const pickAllowed = state.game.outcome === undefined && state.connection.phase !== 'disconnected' && state.connection.phase !== 'protocol-error';
+  const centralActive = pickAllowed && (request?.kind === 'choose-card' || (rawGrace !== undefined && request === undefined));
+  const pickKind = request?.kind === 'choose-card' ? (request.reason === 'amazing_grace' ? 'grace' : 'card') : undefined;
+  const selectedPick = pickKind !== undefined && draft.pick && draft.pick.kind === pickKind ? draft.pick.selected : undefined;
+  const targetName = request?.kind === 'choose-card'
+    ? (viewer?.players.find((player) => player.seat === request.targetSeat)?.name ?? '目标')
+    : '目标';
+  const centralPick = centralActive
+    ? buildCentralPick({
+        ...(request?.kind === 'choose-card' ? { prompt: request } : {}),
+        ...(graceView ? { grace: graceView } : {}),
+        ...(selectedPick !== undefined ? { selected: selectedPick } : {}),
+        submitting,
+        targetName,
+        viewerSeat,
+        ...(active ? { requestId: active.requestId } : pendingForGrace ? { requestId: pendingForGrace.requestId } : {}),
+        ...(request?.kind === 'choose-card' && display.countdownLabel ? { timerLabel: display.countdownLabel, timerMode: display.mode } : {}),
+      })
+    : undefined;
+  const pickActive = centralPick !== undefined;
   const hand: HandView[] = (viewer?.hand ?? []).map((card) => {
     if (mode && status) {
       const selected = status.picked.has(card.id);
-      return { card, selectable: !submitting && (selected || status.eligible.has(card.id)), selected };
+      return { card, selectable: !pickActive && !submitting && (selected || status.eligible.has(card.id)), selected };
     }
     const selected = playLike ? selectedPlayCardId === card.id : selectedOptionForCard(card.id);
-    return { card, selectable: !submitting && selectableNow(card.id), selected };
+    return { card, selectable: !pickActive && !submitting && selectableNow(card.id), selected };
   });
 
   const equipStates: Partial<Record<EquipSlotKey, EquipSlotState>> = {};
@@ -536,12 +627,12 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
       const universe = viewAsSourceUniverse(plans, mode.skill);
       const selected = status.picked.has(card.id);
       if (!universe.has(card.id) && !selected) continue;
-      equipStates[equip.slot] = { selectable: !submitting && (selected || status.eligible.has(card.id)), selected };
+      equipStates[equip.slot] = { selectable: !pickActive && !submitting && (selected || status.eligible.has(card.id)), selected };
     } else if (request && (request.kind === 'discard' || request.kind === 'select-cards' || request.kind === 'respond-card')) {
       const option = optionForCard(card.id);
       if (!option) continue;
       const selected = selectedOptionIds.includes(option.optionId) || selectedOptionForCard(card.id);
-      equipStates[equip.slot] = { selectable: !submitting && (selected || selectableNow(card.id)), selected };
+      equipStates[equip.slot] = { selectable: !pickActive && !submitting && (selected || selectableNow(card.id)), selected };
     }
   }
 
@@ -601,25 +692,30 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   let banner: BannerView | undefined;
   if (request) {
     if (mode && viewText) banner = { text: viewText, tone: 'act', ...timerProps };
-    else banner = { text: request.view.banner.text, tone: request.view.banner.tone, ...timerProps };
+    else if (isPlayLike(request)) {
+      const hint = directPlayHint(request, draft);
+      banner = hint !== undefined
+        ? { text: hint, tone: 'act', variant: 'direct', ...timerProps }
+        : { text: request.view.banner.text, tone: request.view.banner.tone, ...timerProps };
+    } else banner = { text: request.view.banner.text, tone: request.view.banner.tone, ...timerProps };
   }
 
-  const rawGrace = buildGraceView(state.game.grace, request, viewerSeat, active?.requestId, draft.graceOptimistic);
-  const graceView = rawGrace && submitting
-    ? { ...rawGrace, cards: rawGrace.cards.map((card) => ({ ...card, selectable: false })) }
-    : rawGrace;
   const rawSkillButtons = self ? buildSkillButtons(self, request, candidates, mode?.skill) : [];
-  const skillButtons: SkillButtonView[] = submitting
-    ? rawSkillButtons.map((button) => (button.enabled ? { ...button, enabled: false, reason: '操作已提交，等待服务端回复' } : button))
-    : rawSkillButtons;
+  const skillButtons: SkillButtonView[] = rawSkillButtons.map((button) => {
+    if (!button.enabled) return button;
+    if (submitting) return { ...button, enabled: false, reason: '操作已提交，等待服务端回复' };
+    if (pickActive) return { ...button, enabled: false, reason: '请先完成选牌' };
+    return button;
+  });
 
   const table: TableView = {
     hand,
     seats,
     ...(selfIdentity ? { selfIdentity } : {}),
-    confirmEnabled: request ? canConfirmDraft(draft, request) : false,
-    cancelEnabled: request !== undefined && request.view.cancelAllowed && !draft.submitting,
+    confirmEnabled: !pickActive && request ? canConfirmDraft(draft, request) : false,
+    cancelEnabled: !pickActive && request !== undefined && request.view.cancelAllowed && !draft.submitting,
     played: playback.feed,
+    ...(self && PHASE_TITLES[self.phase] ? { phaseTitle: PHASE_TITLES[self.phase] } : {}),
     ...(playback.subtitle ? { subtitle: playback.subtitle } : {}),
     ...(banner ? { banner } : {}),
     ...(playback.turnSeat !== undefined ? { turnSeat: playback.turnSeat } : {}),
@@ -627,7 +723,7 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
     ...(playback.effect ? { effect: playback.effect } : {}),
     skillButtons,
     weaponMode: mode?.skill === 'Spear',
-    weaponCanArm: !submitting && self ? canArmWeapon(self, request, candidates) : false,
+    weaponCanArm: !pickActive && !submitting && self ? canArmWeapon(self, request, candidates) : false,
     equipStates,
     viewAsIntents,
     ...(graceView ? { grace: graceView } : {}),
@@ -635,7 +731,7 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   };
 
   const reveal = buildReveal(state);
-  let chooser = request && !reveal ? buildChooser(request, display) : undefined;
+  let chooser = request && !reveal ? buildChooser(request, display, draft) : undefined;
   if (chooser && request?.kind === 'choice' && request.skill === 'general-selection' && selfIdentity && viewer) {
     const lord = viewer.players.find((player) => player.isLord || player.role === 'lord' || outcomeRoles.get(player.seat) === 'lord');
     if (lord) {
@@ -659,6 +755,7 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
     ...(reveal ? { reveal } : {}),
     ...(chooser ? { chooser } : {}),
     ...(guanxing ? { guanxing } : {}),
+    ...(centralPick ? { pick: centralPick } : {}),
     timer: display,
     phase: state.connection.phase,
     epoch: state.connection.epoch,

@@ -58,6 +58,27 @@ export const TIMER_CHOICES: readonly { readonly value: TimerPreset; readonly lab
 export const SETUP_NOTE =
   '计时只针对你的每次操作思考时间，不含电脑行动与动画；每次新的操作重新计满所选时长。超时按现有规则自动托管；选择「不限时」时不会自动操作。';
 
+/**
+ * phase49 M1 开局画面展示短句（只属客户端展示层，不改模式/时限真值）。
+ * 集中于此便于 UI 与测试锁定；新增文案时重跑 scripts/build-water-ink-fonts.py 覆盖字形。
+ */
+export const SETUP_DISPLAY = Object.freeze({
+  kicker: '一卷山河 · 单机身份对战',
+  english: 'INK & RIVER',
+  titleLead: '三国',
+  titleAccent: '杀',
+  poem: '大江东去　浪花淘尽英雄',
+  chapter: '卷壹 · 向晚',
+  modeLegend: '对局模式',
+  modeHint: '择一局，入此山河',
+  timerLegend: '操作时限',
+  timerHint: '每次询问独立计时',
+  modeLines: Object.freeze({ '1v1': '一将当关 · 与电脑单挑', identity5: '五人同席 · 各怀心事' } as Readonly<Record<GameMode, string>>),
+  start: '开始游戏',
+  connecting: '正在连接…',
+  footnote: '单机对局 · 其余席位由电脑执掌 · 无需登录',
+});
+
 export const UNLIMITED_LABEL = '不限时';
 
 /** sessionStorage 刷新闸键：每次真正发送 start 时写 '1'；加载时有该标记且非 setup=1 就停在设置 */

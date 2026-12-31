@@ -1,4 +1,5 @@
 import type {
+  ChooseCardPrompt,
   ClientMessage,
   ErrorCode,
   ErrorRef,
@@ -30,7 +31,15 @@ import {
   encodeSeats,
   encodeUse,
 } from './answers';
-import { graceChoiceOptionForCard, isAmazingGracePrompt, type GraceOptimistic, type GraceState } from './grace';
+import { type GraceOptimistic, type GraceState } from './grace';
+import {
+  cardPickProtocolValue,
+  hiddenHandKey,
+  hiddenHandOrdinal,
+  isHiddenHandKey,
+  nextPickSelection,
+  type PickDraft,
+} from './pick';
 import {
   deriveViewAsPlans,
   enterViewAs,
@@ -90,6 +99,20 @@ export interface GuanxingDraft {
   readonly bottom: readonly string[];
 }
 
+/** 权威关闭帧的形状（与 store.game.lastPromptClosed 同构；只有 answered 允许保活已确认乐观）。 */
+export interface PromptClosure {
+  readonly requestId: string;
+  readonly reason: 'answered' | 'timeout' | 'cancelled';
+}
+
+/**
+ * phase49 F49-01：已确认的五谷乐观项（与活动草稿分离）。
+ * confirm() 成功编码后写入；promptClosed(answered) 清活动草稿时保活，直到权威 grace.taken 接管或清场。
+ */
+export interface ConfirmedGracePick extends GraceOptimistic {
+  readonly viewerSeat?: number;
+}
+
 export interface InteractionState {
   readonly requestId?: string;
   readonly promptKind?: PromptKind;
@@ -99,8 +122,25 @@ export interface InteractionState {
   readonly cards: CardsDraft;
   readonly selectedSeats: readonly number[];
   readonly guanxing?: GuanxingDraft;
-  /** 五谷乐观点击（仅 UI 灰化；promptClosed / INVALID_ANSWER 清掉） */
+  /**
+   * phase49 M1：选将先选后确认的本机草稿（仅当前 requestId 有效）。
+   * 点选/换选/再点取消只改它，不发协议；confirm() 才 encodeChoice 发一帧。
+   * 新 prompt / promptClosed / reset / 断开 / 重开清空；INVALID_ANSWER 只解锁保留草稿可重试。
+   */
+  readonly generalSelection?: string;
+  /** 五谷活动草稿的乐观提交（仅 UI 灰化；随活动草稿在 promptClosed / INVALID_ANSWER 清掉） */
   readonly graceOptimistic?: GraceOptimistic;
+  /**
+   * 已确认的五谷乐观项，独立于活动草稿保活：仅 promptClosed(reason='answered') 后保留，
+   * 权威 grace.taken 接管/他人选走/牌池消失/reset/断开/终局/新局/INVALID_ANSWER/STALE 时清。
+   */
+  readonly confirmedGracePick?: ConfirmedGracePick;
+  /**
+   * phase49 M3：中央选牌本机草稿（非五谷 choose-card 与五谷共用；仅当前 requestId 有效）。
+   * 点选/换选/再点取消/清高亮只改它，零协议帧；confirm() 才发唯一一帧 encodeChooseCard。
+   * 新 prompt / promptClosed / reset / 断开 / 终局清空；INVALID_ANSWER 保留草稿可重试。
+   */
+  readonly pick?: PickDraft;
   readonly notice?: string;
 }
 
@@ -120,6 +160,9 @@ function freshDraftFor(prompt: PromptBody): InteractionState {
       ...base,
       guanxing: { top: prompt.cards.map((option) => option.optionId), bottom: [] },
     };
+  }
+  if (prompt.kind === 'choose-card') {
+    return { ...base, pick: { kind: prompt.reason === 'amazing_grace' ? 'grace' : 'card' } };
   }
   return base;
 }
@@ -202,6 +245,17 @@ export function canConfirmDraft(state: InteractionState, prompt: PromptBody | un
       return state.cards.selectedOptionIds.length === prompt.count && encodeCards(prompt, state.cards.selectedOptionIds) !== undefined;
     case 'choose-players':
       return encodeSeats(prompt, state.selectedSeats) !== undefined;
+    case 'choice':
+      // 仅 general-selection 走两段式；其它 choice 仍由 choose(value) 即时提交，不出现确认态。
+      if (prompt.skill !== 'general-selection') return false;
+      return state.generalSelection !== undefined && encodeChoice(prompt, state.generalSelection) !== undefined;
+    case 'choose-card': {
+      // 五谷需 grace 态才能校验可选亮牌，由 confirm(grace, viewerSeat) 分支判定。
+      if (prompt.reason === 'amazing_grace') return false;
+      const key = state.pick?.kind === 'card' ? state.pick.selected : undefined;
+      const value = cardPickProtocolValue(prompt, key);
+      return value !== undefined && encodeChooseCard(prompt, value) !== undefined;
+    }
     case 'invoke-skill':
       return true;
     default:
@@ -229,12 +283,26 @@ export class InteractionController {
     return this.active;
   }
 
-  /** 绑定新 prompt / 清除（promptClosed、gameOver、断开、重开）。同 requestId 不重置草稿。 */
-  syncPrompt(active: ActivePrompt | undefined): void {
+  /**
+   * 绑定新 prompt / 清除（promptClosed、gameOver、断开、重开）。同 requestId 不重置草稿。
+   * 无 active 时：活动草稿一律清空；仅当 `closure.reason==='answered'` 且与已确认项 requestId 相同，
+   * 才把 confirmedGracePick 保活到权威 Picked/Finished/清场（缺省/ timeout/cancelled 都清）。
+   */
+  syncPrompt(active: ActivePrompt | undefined, closure?: PromptClosure): void {
     if (!active) {
       this.active = undefined;
-      if (this.state.requestId !== undefined || this.state.submitting || this.state.notice !== undefined || this.state.graceOptimistic !== undefined) {
-        this.state = createInteractionState();
+      const pending = this.state.confirmedGracePick;
+      const retain = closure?.reason === 'answered' && pending !== undefined && closure.requestId === pending.requestId;
+      if (
+        retain ||
+        this.state.requestId !== undefined ||
+        this.state.submitting ||
+        this.state.notice !== undefined ||
+        this.state.graceOptimistic !== undefined ||
+        this.state.pick !== undefined ||
+        this.state.confirmedGracePick !== undefined
+      ) {
+        this.state = retain ? { ...createInteractionState(), confirmedGracePick: pending } : createInteractionState();
       }
       return;
     }
@@ -244,6 +312,32 @@ export class InteractionController {
     }
     this.active = active;
     this.state = { ...freshDraftFor(active.prompt), requestId: active.requestId, promptKind: active.prompt.kind };
+  }
+
+  /**
+   * 权威五谷态对账（app 每次渲染在 syncPrompt 前后调用）：
+   * - 牌池消失（Finished/gameOver/新局）或该牌已不在亮牌池 → 清 pending；
+   * - 权威 taken 已含该 cardId（同选者接管或他人先拿）→ 清 pending，不保留假标记；
+   * - 同选者/无人选走时保留，交由 view-model 用 pending 叠「你·已选」。
+   * 只动已确认 pending，不触碰活动草稿/协议/权威状态。
+   */
+  reconcileGraceAuthority(grace: GraceState | undefined, viewerSeat?: number): void {
+    const pending = this.state.confirmedGracePick;
+    if (!pending) return;
+    const cardShown = grace?.cards.some((card) => card.id === pending.cardId) === true;
+    const seatChanged = viewerSeat !== undefined && pending.viewerSeat !== undefined && viewerSeat !== pending.viewerSeat;
+    const taken = grace?.taken.get(pending.cardId);
+    if (!grace || !cardShown || seatChanged || taken !== undefined) {
+      const { confirmedGracePick: _drop, ...rest } = this.state;
+      this.state = rest;
+    }
+  }
+
+  /** 终局/断线等硬清场用：只清已确认 pending（reset() 清全部）。 */
+  clearConfirmedGracePick(): void {
+    if (this.state.confirmedGracePick === undefined) return;
+    const { confirmedGracePick: _drop, ...rest } = this.state;
+    this.state = rest;
   }
 
   /** 断开 / 返回设置 / 重开前彻底清空草稿（app 在 store 生命周期变化时调用） */
@@ -350,12 +444,20 @@ export class InteractionController {
     if (code === 'INVALID_ANSWER') {
       if (ref?.requestId !== undefined && ref.requestId !== this.state.requestId) return;
       if (this.state.requestId === undefined) return;
+      const { graceOptimistic: _dropOptimistic, confirmedGracePick: _dropConfirmed, ...rest } = this.state;
       this.set({
-        ...this.state,
+        ...rest,
         submitting: false,
         notice: '操作未被接受，请重试',
-        ...(this.state.graceOptimistic ? { graceOptimistic: undefined } : {}),
       });
+      return;
+    }
+    if (code === 'STALE_REQUEST') {
+      // 过期/已关闭的答案：活动乐观仍随 promptClosed/reset 清；已确认 pending 立即作废，不跨关闭保活。
+      const pending = this.state.confirmedGracePick;
+      if (pending && ref?.command === 'answer' && (ref.requestId === undefined || ref.requestId === pending.requestId)) {
+        this.clearConfirmedGracePick();
+      }
       return;
     }
     if (code === 'INVALID_QUERY') {
@@ -639,42 +741,114 @@ export class InteractionController {
     const prompt = this.prompt;
     if (!prompt || !this.usable()) return;
     if (prompt.kind === 'choice') {
+      if (prompt.skill === 'general-selection') {
+        // 选将本机草稿：只接受当前 choices 里的真值，toggle/换选不发送，不改服务端计时。
+        if (!encodeChoice(prompt, value)) return;
+        this.set({ ...this.state, generalSelection: this.state.generalSelection === value ? undefined : value });
+        return;
+      }
       const answer = encodeChoice(prompt, value);
       if (answer) this.sendAnswer(answer);
       return;
     }
     if (prompt.kind === 'choose-card') {
-      if (isAmazingGracePrompt(prompt)) return;
-      const answer = encodeChooseCard(prompt, value);
-      if (answer) this.sendAnswer(answer);
+      if (prompt.reason === 'amazing_grace') return;
+      // phase49 M3：非五谷 choose-card 只改本机草稿，零协议帧；确认才提交。
+      if (value === HIDDEN_HAND_OPTION) {
+        if (prompt.handCount > 0) this.pick(hiddenHandKey(1));
+        return;
+      }
+      this.pick(value);
     }
   }
 
+  // ── 中央选牌本机草稿（phase49 M3）：点选/切换/清除零帧，确认才发唯一一帧 ────────────
+
   /**
-   * 五谷区点选一张亮牌（optionId）：必属当前 amazing_grace prompt 的 options 且与亮牌池交集、未被选走。
-   * 先记 UI 乐观灰化（requestId+optionId+cardId），立即发 {kind:'card',optionId}；权威状态仍只由服务端事件更新。
+   * 点选/切换/再点取消一张可选牌（只改本机草稿，零协议帧；submitting 时不改）。
+   * 非五谷 key：明牌 optionId 或暗背视觉键 `hidden-hand:<k>`（1..handCount）。
+   * 五谷 key：当前五谷亮牌对应 optionId（需传 grace 与 viewerSeat 校验是否轮到本人/已选走）。
    */
-  clickGrace(optionId: string, grace: GraceState | undefined, viewerSeat?: number): void {
+  pick(key: string, grace?: GraceState, viewerSeat?: number): void {
     const prompt = this.prompt;
-    if (!prompt || !this.usable() || !isAmazingGracePrompt(prompt) || !grace) return;
-    if (viewerSeat !== undefined && prompt.seat !== viewerSeat) return;
-    const option = prompt.options.find((each) => each.optionId === optionId);
-    if (!option) return;
-    if (!grace.cards.some((card) => card.id === option.card.id)) return;
-    if (grace.taken.has(option.card.id)) return;
-    const answer = encodeChooseCard(prompt, optionId);
-    if (!answer || answer.kind !== 'card') return;
-    const requestId = this.state.requestId!;
-    this.set({ ...this.state, submitting: true, notice: undefined, graceOptimistic: { requestId, optionId, cardId: option.card.id } });
-    this.options.send(answerMessage(this.state.requestId ?? '', answer));
+    if (!prompt || !this.usable() || prompt.kind !== 'choose-card') return;
+    if (prompt.reason === 'amazing_grace') {
+      if (!grace) return;
+      if (viewerSeat !== undefined && prompt.seat !== viewerSeat) return;
+      const option = prompt.options.find((each) => each.optionId === key);
+      if (!option) return;
+      if (!grace.cards.some((card) => card.id === option.card.id)) return;
+      if (grace.taken.has(option.card.id)) return;
+      const answer = encodeChooseCard(prompt, key);
+      if (!answer || answer.kind !== 'card') return;
+      const current = this.state.pick?.kind === 'grace' ? this.state.pick.selected : undefined;
+      const next = nextPickSelection(current, key);
+      this.set({ ...this.state, notice: undefined, pick: { kind: 'grace', ...(next !== undefined ? { selected: next } : {}) } });
+      return;
+    }
+    let canonical: string;
+    if (isHiddenHandKey(key)) {
+      const ordinal = hiddenHandOrdinal(key);
+      if (ordinal === undefined || ordinal > prompt.handCount) return;
+      canonical = hiddenHandKey(ordinal);
+    } else if (prompt.options.some((option) => option.optionId === key)) {
+      canonical = key;
+    } else {
+      return;
+    }
+    const current = this.state.pick?.kind === 'card' ? this.state.pick.selected : undefined;
+    const next = nextPickSelection(current, canonical);
+    this.set({ ...this.state, notice: undefined, pick: { kind: 'card', ...(next !== undefined ? { selected: next } : {}) } });
   }
 
-  /** 五谷区按牌 id 点选：由当前 prompt options ∩ grace.cards 找 optionId 后走 clickGrace */
-  clickGraceCard(cardId: number, grace: GraceState | undefined, viewerSeat?: number): void {
+  /** Esc / 右键 / 空白：只清本机高亮，零协议帧；submitting 时忽略。 */
+  clearPick(): void {
     const prompt = this.prompt;
-    if (!prompt || !this.usable()) return;
-    const optionId = graceChoiceOptionForCard(grace, prompt, viewerSeat, cardId);
-    if (optionId !== undefined) this.clickGrace(optionId, grace, viewerSeat);
+    if (!prompt || !this.usable() || prompt.kind !== 'choose-card') return;
+    if (!this.state.pick?.selected) return;
+    this.set({ ...this.state, pick: { kind: this.state.pick.kind } });
+  }
+
+  /**
+   * 当前 choose-card 草稿的有效协议编码（纯派生，供 confirm 与测试核对）。
+   * 五谷按权威 grace 态校验（座位/亮牌池/已选走），非五谷按 encodeChooseCard。
+   */
+  pickAnswer(grace?: GraceState, viewerSeat?: number): ReturnType<typeof encodeChooseCard> | undefined {
+    const prompt = this.prompt;
+    const draft = this.state.pick;
+    if (!prompt || prompt.kind !== 'choose-card' || !draft || !this.usable() || draft.selected === undefined) return undefined;
+    if (prompt.reason === 'amazing_grace') {
+      if (draft.kind !== 'grace' || !grace) return undefined;
+      if (viewerSeat !== undefined && prompt.seat !== viewerSeat) return undefined;
+      const option = prompt.options.find((each) => each.optionId === draft.selected);
+      if (!option || !grace.cards.some((card) => card.id === option.card.id) || grace.taken.has(option.card.id)) return undefined;
+      return encodeChooseCard(prompt, draft.selected);
+    }
+    if (draft.kind !== 'card') return undefined;
+    const value = cardPickProtocolValue(prompt, draft.selected);
+    return value === undefined ? undefined : encodeChooseCard(prompt, value);
+  }
+
+  /** 确认分支：非五谷走 sendAnswer（上锁）；五谷先记乐观灰化+上锁再发同一帧。 */
+  private confirmPick(prompt: ChooseCardPrompt, grace?: GraceState, viewerSeat?: number): void {
+    const answer = this.pickAnswer(grace, viewerSeat);
+    if (!answer) return;
+    if (prompt.reason === 'amazing_grace') {
+      if (!grace || answer.kind !== 'card') return;
+      const option = prompt.options.find((each) => each.optionId === answer.optionId);
+      if (!option) return;
+      const requestId = this.state.requestId ?? '';
+      const confirmed: ConfirmedGracePick = {
+        requestId,
+        optionId: answer.optionId,
+        cardId: option.card.id,
+        ...(viewerSeat !== undefined ? { viewerSeat } : {}),
+      };
+      this.set({ ...this.state, submitting: true, notice: undefined, graceOptimistic: { requestId, optionId: answer.optionId, cardId: option.card.id }, confirmedGracePick: confirmed });
+      this.options.send(answerMessage(requestId, answer));
+      return;
+    }
+    this.sendAnswer(answer);
   }
 
   gxMove(side: 'top' | 'bottom', index: number, dir: -1 | 1): void {
@@ -720,9 +894,13 @@ export class InteractionController {
 
   // ── 确定 / 取消 / Esc / Invoke ─────────────────────────────────────────────
 
-  confirm(): void {
+  confirm(grace?: GraceState, viewerSeat?: number): void {
     const prompt = this.prompt;
     if (!prompt || !this.usable()) return;
+    if (prompt.kind === 'choose-card') {
+      this.confirmPick(prompt, grace, viewerSeat);
+      return;
+    }
     if (!canConfirmDraft(this.state, prompt)) return;
     switch (prompt.kind) {
       case 'play':
@@ -748,6 +926,12 @@ export class InteractionController {
       }
       case 'choose-players': {
         const answer = encodeSeats(prompt, this.state.selectedSeats);
+        if (answer) this.sendAnswer(answer);
+        return;
+      }
+      case 'choice': {
+        if (prompt.skill !== 'general-selection' || this.state.generalSelection === undefined) return;
+        const answer = encodeChoice(prompt, this.state.generalSelection);
         if (answer) this.sendAnswer(answer);
         return;
       }
@@ -786,11 +970,18 @@ export class InteractionController {
     this.sendAnswer(intent.answer);
   }
 
-  /** Esc：仅 ViewAs 模式内退出（不提交、不扣牌）；其他询问无动作 */
+  /**
+   * Esc：ViewAs 模式内退出（不提交、不扣牌）；中央选牌/五谷草稿只清本机高亮（零帧，不发送放弃）；
+   * 其他询问无动作。submitting 期间不改变任何状态。
+   */
   escape(): void {
     const prompt = this.prompt;
-    if (!prompt || !this.usable() || !isPlayLike(prompt) || this.state.play.viewAs === null) return;
-    this.exitViewAsMode();
+    if (!prompt || !this.usable()) return;
+    if (isPlayLike(prompt) && this.state.play.viewAs !== null) {
+      this.exitViewAsMode();
+      return;
+    }
+    if (prompt.kind === 'choose-card') this.clearPick();
   }
 
   /** 当前 ViewAs 模式状态（供 view-model 派生手牌/装备/横幅；无模式返回 undefined） */

@@ -114,15 +114,22 @@ describe('web protocol fixtures v3 · 冻结形状消费（真实 parseServerMes
       const controller = new InteractionController({ send: () => undefined });
       controller.syncPrompt({ requestId: parsed.value.requestId, prompt: parsed.value.prompt, timer: parsed.value.timer });
       const vm = buildViewModel(state, controller.getState(), 0);
-      expect(vm.table.banner?.text, name).toBe(active.prompt.view.banner.text);
+      if (active.prompt.kind === 'play' && active.prompt.purpose === undefined) {
+        // phase49 M3 §3.3.1：普通出牌用直选轻提示替代长 askText
+        expect(vm.table.banner, name).toMatchObject({ variant: 'direct' });
+        expect(vm.table.banner?.text, name).toBe(active.prompt.activeSkills.length > 0 ? '出牌阶段 · 请选一张牌或发动技能' : '出牌阶段 · 请选一张牌');
+      } else {
+        expect(vm.table.banner?.text, name).toBe(active.prompt.view.banner.text);
+      }
       expect(vm.table.submitting).toBe(false);
       if (active.prompt.kind === 'choice') {
         expect(vm.chooser?.options.map((option) => option.value)).toEqual(active.prompt.choices);
         expect(vm.chooser?.options.map((option) => option.label)).toEqual(active.prompt.view.choiceLabels?.map((label) => label.label));
-      } else if (active.prompt.kind === 'choose-card' && active.prompt.reason !== 'amazing_grace') {
-        expect(vm.chooser?.options.length).toBe(active.prompt.options.length + (active.prompt.handCount > 0 ? 1 : 0));
       } else if (active.prompt.kind === 'choose-card') {
+        // phase49 M3：全部 choose-card 退出旧 chooser，改走中央选牌/五谷纯模型
         expect(vm.chooser).toBeUndefined();
+        expect(vm.pick?.scene, name).toBe(active.prompt.reason === 'amazing_grace' ? 'grace' : 'card');
+        expect(vm.pick?.options.length, name).toBe(active.prompt.options.length + (active.prompt.reason === 'amazing_grace' ? 0 : active.prompt.handCount));
       } else if (active.prompt.kind === 'guanxing') {
         expect(vm.guanxing?.top.count).toBe(active.prompt.cards.length);
         expect(controller.getState().guanxing).toEqual({ top: active.prompt.cards.map((card) => card.optionId), bottom: [] });

@@ -708,6 +708,74 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     expect(encodeCancelIntent(h.active.prompt)).toEqual({ via: 'disabled' });
   });
 
+  it('phase49 M1 general-selection：先本机 toggle 草稿、零帧；确认仅发一帧并上锁；INVALID_ANSWER 保留草稿可重试；promptClosed/换题清空；其它 choice 仍即时', () => {
+    const variant = (prompt: F2): void => {
+      prompt.skill = 'general-selection';
+      prompt.choices = ['caocao', 'unknown'];
+      prompt.hint = {};
+      obj(prompt.view).panelTitle = '选择你的武将';
+      obj(prompt.view).choiceLabels = [
+        { value: 'caocao', label: '曹操' },
+        { value: 'unknown', label: '未知武将' },
+      ];
+    };
+    const h = harness('prompt-choice', variant);
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
+    h.controller.confirm();
+    expect(h.sent).toHaveLength(0);
+    h.controller.choose('bad');
+    expect(h.controller.getState().generalSelection).toBeUndefined();
+    expect(h.sent).toHaveLength(0);
+    h.controller.choose('caocao');
+    expect(h.controller.getState().generalSelection).toBe('caocao');
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
+    expect(h.sent, '点选只改本机草稿，不能提前发帧').toHaveLength(0);
+    h.controller.choose('unknown'); // 换选
+    expect(h.controller.getState().generalSelection).toBe('unknown');
+    h.controller.choose('unknown'); // 再点取消
+    expect(h.controller.getState().generalSelection).toBeUndefined();
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
+    h.controller.choose('caocao');
+    h.controller.confirm();
+    expect(h.sent).toEqual([
+      { v: 3, t: 'answer', requestId: h.active.requestId, answer: { kind: 'choice', value: 'caocao' } },
+    ]);
+    expect(h.controller.getState().submitting).toBe(true);
+    h.controller.confirm(); // 提交锁：无第二帧
+    h.controller.choose('unknown'); // 锁住时点选不改草稿
+    expect(h.sent).toHaveLength(1);
+    expect(h.controller.getState().generalSelection).toBe('caocao');
+    h.controller.handleError('INVALID_ANSWER', { command: 'answer', requestId: h.active.requestId });
+    expect(h.controller.getState().submitting).toBe(false);
+    expect(h.controller.getState().generalSelection).toBe('caocao');
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
+    h.controller.confirm();
+    expect(h.answers()).toHaveLength(2); // 解锁后重试只多一帧
+    expect(h.answers()[1]!.answer).toEqual({ kind: 'choice', value: 'caocao' });
+
+    // promptClosed / 换 requestId / reset 都清掉草稿；迟到的旧答案不会带进新题
+    const closed = harness('prompt-choice', variant);
+    closed.controller.choose('caocao');
+    closed.controller.syncPrompt(undefined);
+    expect(closed.controller.getState()).toEqual(createInteractionState());
+    const changed = harness('prompt-choice', variant);
+    changed.controller.choose('caocao');
+    changed.controller.syncPrompt({ ...changed.active, requestId: 'p-later' });
+    expect(changed.controller.getState()).toEqual({
+      ...createInteractionState(),
+      requestId: 'p-later',
+      promptKind: 'choice',
+    });
+    changed.controller.confirm();
+    expect(changed.sent).toHaveLength(0);
+    const reset = harness('prompt-choice', variant);
+    reset.controller.choose('caocao');
+    reset.controller.reset();
+    expect(reset.controller.getState()).toEqual(createInteractionState());
+    reset.controller.confirm();
+    expect(reset.sent).toHaveLength(0);
+  });
+
   it('choose-player：点候选座立即发 seat；非候选忽略；确认无效；取消发 pass', () => {
     const h = harness('prompt-choose-player'); // p7 candidates [0,1]
     h.controller.clickSeat(2);
@@ -758,76 +826,138 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     expect(one.sent).toHaveLength(0);
   });
 
-  it('choose-card（非五谷）：明牌发 {kind:card,optionId}；handCount>0 最后一格发 hidden-hand；handCount=0 不发；取消禁用', () => {
+  it('choose-card（非五谷）：点选/切换/取消只改本机草稿零帧；确认才发唯一一帧；hidden-hand 多背同哨兵；handCount=0 不发；取消禁用', () => {
     const panel = (prompt: F2, handCount: number, reason: string) => {
       prompt.reason = reason;
       prompt.handCount = handCount;
       obj(prompt.view).cancelAllowed = false;
     };
     const h = harness('prompt-choose-card', (prompt) => panel(prompt, 2, 'guzheng'));
+    expect(h.controller.getState().pick).toEqual({ kind: 'card' });
     h.controller.cancel();
     h.controller.confirm();
-    h.controller.choose('bad');
+    h.controller.escape();
+    h.controller.pick('bad');
+    h.controller.pick('hidden-hand:3'); // 越过 handCount
     expect(h.sent).toHaveLength(0);
-    h.controller.choose('c1');
-    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
-    const hidden = harness('prompt-choose-card', (prompt) => panel(prompt, 2, 'qiaobian'));
-    hidden.controller.choose(HIDDEN_HAND_OPTION);
-    expect(hidden.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'hidden-hand' } }]);
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
+    h.controller.choose('c1'); // 明牌：只选中，零帧
+    expect(h.controller.getState().pick).toEqual({ kind: 'card', selected: 'c1' });
+    expect(h.sent, '点选不能提前发帧').toHaveLength(0);
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(true);
+    h.controller.pick('hidden-hand:2'); // 换选另一张背
+    expect(h.controller.getState().pick).toEqual({ kind: 'card', selected: 'hidden-hand:2' });
+    expect(h.sent).toHaveLength(0);
+    h.controller.pick('hidden-hand:2'); // 再点取消
+    expect(h.controller.getState().pick).toEqual({ kind: 'card' });
+    expect(canConfirmDraft(h.controller.getState(), h.active.prompt)).toBe(false);
+    h.controller.pick('hidden-hand:2');
+    h.controller.confirm();
+    expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'hidden-hand' } }]);
+    expect(h.controller.getState().submitting).toBe(true);
+    h.controller.confirm(); // 提交锁：无第二帧
+    h.controller.pick('c1'); // 锁住时点选不改草稿
+    expect(h.sent).toHaveLength(1);
+    expect(h.controller.getState().pick?.selected).toBe('hidden-hand:2');
+    // 明牌确认发真实 optionId；点第 1 张背与第 2 张背发同一 hidden-hand 哨兵
+    const visible = harness('prompt-choose-card', (prompt) => panel(prompt, 0, 'dismantlement'));
+    visible.controller.choose('c1');
+    expect(visible.sent).toHaveLength(0);
+    visible.controller.confirm();
+    expect(visible.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
+    for (const ordinal of [1, 2]) {
+      const hidden = harness('prompt-choose-card', (prompt) => panel(prompt, 2, 'qiaobian'));
+      hidden.controller.pick(`hidden-hand:${ordinal}`);
+      expect(hidden.sent).toHaveLength(0);
+      hidden.controller.confirm();
+      expect(hidden.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'hidden-hand' } }]);
+    }
     const noHand = harness('prompt-choose-card', (prompt) => panel(prompt, 0, 'buqu'));
     noHand.controller.choose(HIDDEN_HAND_OPTION);
+    noHand.controller.pick('hidden-hand:1');
+    noHand.controller.confirm();
     expect(noHand.sent).toHaveLength(0);
+    expect(noHand.controller.getState().pick).toEqual({ kind: 'card' });
     expect(encodeCancelIntent(noHand.active.prompt)).toEqual({ via: 'disabled' });
   });
 
-  it('五谷 amazing_grace：只走 grace 区 clickGrace（optionId ∩ grace.cards）发 card 并本地乐观灰化；已选/不可选/旧座忽略；INVALID_ANSWER 回滚乐观与锁；promptClosed 清乐观不伪作已选', () => {
+  it('五谷 amazing_grace：点选/换选只改本机草稿零帧；确认才乐观标人并发唯一一帧 card；已选/不可选/旧座忽略；INVALID_ANSWER 回滚乐观与锁；promptClosed 清草稿不伪作已选', () => {
     const active = activePromptFrom('prompt-choose-card'); // p10 amazing_grace options c0 id1, c1 id2
     const prompt = active.prompt;
     if (prompt.kind !== 'choose-card') throw new Error('expected choose-card');
     const grace: GraceState = createGraceState(prompt.options.map((option) => option.card));
     const h = harness('prompt-choose-card');
-    // 不是走全屏 choose 面板
+    expect(h.controller.getState().pick).toEqual({ kind: 'grace' });
+    // 不是走全屏 choose 面板，也不直接提交
     h.controller.choose('c0');
+    h.controller.confirm(); // 无草稿：不发
     expect(h.sent).toHaveLength(0);
-    // 座不匹配 / 未知 option / 不存在的亮牌
-    h.controller.clickGrace('c0', grace, 1);
-    h.controller.clickGrace('bad', grace, 0);
-    h.controller.clickGrace('c0', createGraceState([prompt.options[1]!.card]), 0);
-    h.controller.clickGrace('c0', undefined, 0);
+    // 座不匹配 / 未知 option / 不存在的亮牌 / 无 grace 态
+    h.controller.pick('c0', grace, 1);
+    h.controller.pick('bad', grace, 0);
+    h.controller.pick('c0', createGraceState([prompt.options[1]!.card]), 0);
+    h.controller.pick('c0', undefined, 0);
     expect(h.sent).toHaveLength(0);
-    h.controller.clickGrace('c1', grace, 0);
+    expect(h.controller.getState().pick).toEqual({ kind: 'grace' });
+    // 点选 c1：只高亮，零帧
+    h.controller.pick('c1', grace, 0);
+    expect(h.controller.getState().pick).toEqual({ kind: 'grace', selected: 'c1' });
+    expect(h.sent, '确认前不得提交/乐观标人').toHaveLength(0);
+    expect(h.controller.getState().graceOptimistic).toBeUndefined();
+    expect(h.controller.getState().submitting).toBe(false);
+    // 换选 c0 仍零帧；再点 c0 取消
+    h.controller.pick('c0', grace, 0);
+    expect(h.controller.getState().pick).toEqual({ kind: 'grace', selected: 'c0' });
+    expect(h.sent).toHaveLength(0);
+    h.controller.pick('c0', grace, 0);
+    expect(h.controller.getState().pick).toEqual({ kind: 'grace' });
+    // 选 c1 后确认：恰一帧 + 乐观灰化 + 提交锁
+    h.controller.pick('c1', grace, 0);
+    h.controller.confirm(grace, 0);
     expect(h.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
     expect(h.controller.getState().submitting).toBe(true);
     expect(h.controller.getState().graceOptimistic).toEqual({ requestId: 'p10', optionId: 'c1', cardId: 2 });
-    // 连点/选另一张都被锁
-    h.controller.clickGrace('c0', grace, 0);
+    // 连点/换选/再确认都被锁
+    h.controller.pick('c0', grace, 0);
+    h.controller.confirm(grace, 0);
     expect(h.sent).toHaveLength(1);
-    // INVALID_ANSWER 解锁并回滚乐观（不伪作已选）
+    expect(h.controller.getState().pick?.selected).toBe('c1');
+    // INVALID_ANSWER 解锁并回滚乐观（不伪作已选），保留草稿可重试
     h.controller.handleError('INVALID_ANSWER', { command: 'answer', requestId: 'p10' });
     expect(h.controller.getState().submitting).toBe(false);
     expect(h.controller.getState().graceOptimistic).toBeUndefined();
+    expect(h.controller.getState().pick?.selected).toBe('c1');
     expect(h.controller.getState().notice).toBe('操作未被接受，请重试');
     // STALE_REQUEST 不解锁
-    h.controller.clickGrace('c0', grace, 0);
+    h.controller.confirm(grace, 0);
     expect(h.sent).toHaveLength(2);
     h.controller.handleError('STALE_REQUEST', { command: 'answer', requestId: 'p10' });
     expect(h.controller.getState().submitting).toBe(true);
-    expect(h.controller.getState().graceOptimistic?.optionId).toBe('c0');
+    expect(h.controller.getState().graceOptimistic?.optionId).toBe('c1');
     // promptClosed/timeout：草稿与乐观全清
     h.controller.syncPrompt(undefined);
     expect(h.controller.getState().submitting).toBe(false);
     expect(h.controller.getState().graceOptimistic).toBeUndefined();
+    expect(h.controller.getState().pick).toBeUndefined();
     expect(h.controller.getState().requestId).toBeUndefined();
-    // 已选牌在权威 grace.taken 中不可再点
+    // 已选牌在权威 grace.taken 中不可再点/不可确认
     const takenState: GraceState = {
       ...grace,
       taken: new Map([[1, { seat: 1, name: '电脑1' }]]),
     };
     const k = harness('prompt-choose-card');
-    k.controller.clickGrace('c0', takenState, 0);
+    k.controller.pick('c0', takenState, 0);
+    expect(k.controller.getState().pick).toEqual({ kind: 'grace' });
+    k.controller.confirm(takenState, 0);
     expect(k.sent).toHaveLength(0);
-    k.controller.clickGraceCard(2, takenState, 0);
+    k.controller.pick('c1', takenState, 0);
+    k.controller.confirm(takenState, 0);
     expect(k.answers()).toEqual([{ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } }]);
+    // 没有 grace 态时确认不发帧
+    const noGrace = harness('prompt-choose-card');
+    noGrace.controller.pick('c0', grace, 0);
+    noGrace.controller.confirm(undefined, 0);
+    expect(noGrace.sent).toHaveLength(0);
   });
 
   it('观星：初始 top=options 原序 bottom=[]；上/下移只换顺序；置底/置顶跨列追加；确认发全排列 optionId；取消发 pass；越界忽略', () => {
@@ -949,6 +1079,7 @@ describe('web client interaction · choice / choose-player / choose-players / ch
     kinds.add((invoke.answers()[0]!.answer as Answer).kind);
     const hidden = harness('prompt-choose-card', (prompt) => { prompt.reason = 'guzheng'; prompt.handCount = 1; });
     hidden.controller.choose(HIDDEN_HAND_OPTION);
+    hidden.controller.confirm();
     kinds.add((hidden.answers()[0]!.answer as Answer).kind);
     const gx = harness('prompt-guanxing');
     gx.controller.gxConfirm();

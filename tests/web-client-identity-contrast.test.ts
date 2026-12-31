@@ -231,24 +231,185 @@ describe('phase48 H48-01 身份色 CSS 单源与 WCAG AA 对比度', () => {
     expect(generic.min, `revealed generic min ${generic.min.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('隐藏/猜测/未知/悬停徽章与主公金印等其余身份配色同样 ≥4.5:1（合成实际底色）', () => {
-    const pageBg = parseColor(resolveVars(VARS['--bg']!));
-    const base = declsFor('.tile .idbadge');
-    const baseBgRaw = base.background!;
-    const baseBg = composite(parseColor(baseBgRaw), parseAlpha(baseBgRaw), pageBg);
-    expect(contrast(parseColor(decl('.tile .idbadge.kind-hidden', 'color')), baseBg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(parseColor(decl('.tile .idbadge.kind-hidden.markable', 'color')), baseBg)).toBeGreaterThanOrEqual(4.5);
-    const hover = declsFor('.tile .idbadge.kind-hidden.markable:hover');
-    const hoverBg = composite(parseColor(hover.background!), parseAlpha(hover.background!), pageBg);
-    expect(contrast(parseColor(resolveVars(hover.color!)), hoverBg)).toBeGreaterThanOrEqual(4.5);
-    const markBase = declsFor('.tile .idbadge.kind-hidden.mark');
-    const markBg = composite(parseColor(markBase.background!), parseAlpha(markBase.background!), pageBg);
+  it('M2 浅纸牌桌：隐藏/未知/可标/悬停/猜测三色徽章仍 ≥4.5:1（读真实 #app.table-live 规则并合成纸底）', () => {
+    const paper = parseColor(VARS['--paper']!);
+    const hidden = declsFor('#app.table-live .tile .idbadge.kind-hidden');
+    const baseBg = composite(parseColor(hidden.background!), parseAlpha(hidden.background!), paper);
+    expect(contrast(parseColor(hidden.color!), baseBg), 'hidden').toBeGreaterThanOrEqual(4.5);
+    const markable = declsFor('#app.table-live .tile .idbadge.kind-hidden.markable');
+    expect(contrast(parseColor(markable.color!), baseBg), 'markable').toBeGreaterThanOrEqual(4.5);
+    const hover = declsFor('#app.table-live .tile .idbadge.kind-hidden.markable:hover');
+    const hoverBg = composite(parseColor(hover.background!), parseAlpha(hover.background!), paper);
+    expect(contrast(parseColor(hover.color!), hoverBg), 'markable hover').toBeGreaterThanOrEqual(4.5);
+    const markBase = declsFor('#app.table-live .tile .idbadge.kind-hidden.mark');
+    const markBg = composite(parseColor(markBase.background!), parseAlpha(markBase.background!), paper);
     for (const mark of ['loyalist', 'rebel', 'renegade'] as const) {
-      const fg = parseColor(decl(`.tile .idbadge.kind-hidden.mark-${mark}`, 'color'));
+      const fg = parseColor(decl(`#app.table-live .tile .idbadge.kind-hidden.mark-${mark}`, 'color'));
       const ratio = contrast(fg, markBg);
       expect(ratio, `guess mark ${mark} contrast ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
     }
-    // 隐藏中性/猜测徽章与自/选将身份均有显式字色，不依赖继承默认色。
-    expect(contrast(parseColor(base.color!), baseBg)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('phase49 M1 · 新水墨浅底控件、纸签与 HUD 数字对比度（读真实 CSS）', () => {
+  it('角色令牌已迁到水墨调色板：主公朱砂实印、忠臣赭金、反贼深青、内奸紫，四色可辨且三处表面一致', () => {
+    expect(VARS['--role-lord-top']).toBe('#b84a2f');
+    expect(VARS['--role-loyalist-top']).toBe('#f0d596');
+    expect(VARS['--role-rebel-top']).toBe('#2b7480');
+    expect(VARS['--role-renegade-top']).toBe('#76519a');
+    // phase49 M3b 清理后旧暗色令牌整组退役：不再存在 --legacy-*，也不允许任何规则再引用（浅纸是唯一皮肤）。
+    for (const legacy of ['--legacy-bg', '--legacy-panel', '--legacy-panel2', '--legacy-line', '--legacy-ink', '--legacy-dim', '--legacy-accent', '--legacy-warn', '--legacy-ok', '--legacy-self']) {
+      expect(VARS[legacy], legacy).toBeUndefined();
+    }
+    expect(css).not.toMatch(/var\(--legacy-/);
+    expect(VARS['--ink']).toBe('#182f41');
+    expect(VARS['--paper']).toBe('#fbf5e5');
+  });
+
+  it('开局错误、模式说明、纸签正文与标题在新浅底上 ≥4.5:1', () => {
+    const paper = parseColor(VARS['--paper']!);
+    const warm = parseColor(VARS['--paper-warm']!);
+    // 实际设置错误条：文字 vs rgba 底色合成在暖纸上
+    const err = declsFor('.setup-error');
+    const errBg = composite(parseColor(err.background!), parseAlpha(err.background!), warm);
+    expect(contrast(parseColor(err.color!), errBg), 'setup-error').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.setup-option-desc', 'color')), paper), 'setup mode desc').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.setup-legend-hint', 'color')), paper), 'setup hint').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.setup-footnote', 'color')), paper), 'setup footnote').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.setup-option-title', 'color')), paper), 'setup option title').toBeGreaterThanOrEqual(4.5);
+    // 选中时限米白字 vs 深靛渐变最浅端
+    const activeTime = gradientMinContrast(parseColor(decl('.setup-timers .setup-option input:checked + .setup-option-body .setup-option-title', 'color')),
+      declsFor('.setup-timers .setup-option input:checked + .setup-option-body').background!);
+    expect(activeTime.min, 'selected timer').toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('选将纸签标题/副题/正文与悬停查看标签在暖纸底上 ≥4.5:1', () => {
+    const paper = parseColor(VARS['--paper']!);
+    expect(contrast(parseColor(decl('.ui-tooltip .tt-title', 'color')), paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.ui-tooltip .tt-sub', 'color')), paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.ui-tooltip .tt-heading', 'color')), paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.ui-tooltip .tt-body', 'color')), paper)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.chooser.general-lineup .opt.general-card .hovertext', 'color')), paper), 'viewing label').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.chooser.general-lineup .opt.general-card .seltext', 'color')), paper), 'selected label').toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('反白朱砂主按钮的禁用态仍可读：暖灰纸渐变上墨灰字 ≥4.5:1（不再用白字压浅灰）', () => {
+    const disabled = declsFor('.btn-cinnabar:disabled');
+    const r = gradientMinContrast(parseColor(disabled.color!), disabled.background!);
+    expect(r.min, `disabled confirm ${r.min.toFixed(2)} at ${r.at}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('HUD 数字：普通纸签、危血玫瑰纸、濒死玫瑰纸全渐变 ≥4.5:1（暗格靠空心形与数字，不靠浅亮珠对比）', () => {
+    const normal = decl('.hp-hud .hp-count', 'color');
+    for (const bg of [
+      `linear-gradient(180deg, ${VARS['--hud-paper-top']}, ${VARS['--hud-paper-bottom']})`,
+      `linear-gradient(180deg, ${VARS['--hud-rose-top']}, ${VARS['--hud-rose-bottom']})`,
+    ]) {
+      expect(gradientMinContrast(parseColor(normal), bg).min, `normal HUD count vs ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const selector of ['.hp-hud.is-danger .hp-count', '.hp-hud.is-dying .hp-count']) {
+      const r = gradientMinContrast(parseColor(decl(selector, 'color')), `linear-gradient(180deg, ${VARS['--hud-rose-top']}, ${VARS['--hud-rose-bottom']})`);
+      expect(r.min, `${selector} min ${r.min.toFixed(2)} at ${r.at}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('phase49 M3b · 浅纸面板/按钮/计时/提示对比度（读真实 CSS，小字均按普通文本 ≥4.5:1）', () => {
+  const paper = parseColor(VARS['--paper']!);
+  const hexOrRgb = (value: string): Rgb => parseColor(value.trim());
+
+  it('朱砂主按钮（终局重新开始 / 观星确定排序）白字在各渐变停靠点 ≥4.5；禁用态暖灰纸深墨字 ≥4.5', () => {
+    for (const sel of ['.restart-btn', '.gx-panel .gx-btn.confirm']) {
+      const d = declsFor(sel);
+      expect(d.background, sel).not.toContain('radial-gradient');
+      const fg = hexOrRgb(d.color!);
+      const r = gradientMinContrast(fg, d.background!);
+      expect(r.min, `${sel} min ${r.min.toFixed(2)} at t=${r.at}`).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const sel of ['.restart-btn:disabled', '.restart-btn.secondary:disabled']) {
+      const d = declsFor(sel);
+      const r = gradientMinContrast(hexOrRgb(d.color!), d.background!);
+      expect(r.min, `${sel} disabled min ${r.min.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const gxDisabled = declsFor('.gx-panel .gx-btn.confirm:disabled');
+    expect(gradientMinContrast(hexOrRgb(gxDisabled.color!), gxDisabled.background!).min, 'gx confirm disabled').toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('终局次按钮 / 纸签选项 / 泛用选择标题在暖纸上 ≥4.5', () => {
+    const sec = declsFor('.restart-btn.secondary');
+    expect(sec.background).toContain('linear-gradient');
+    const secFg = hexOrRgb(sec.color!);
+    const secStops = resolveVars(sec.background!).match(/rgba?\([^)]+\)/g)!.map((v) => v.trim());
+    for (const stop of secStops) {
+      const rgb = stop.startsWith('rgba') ? parseColor('rgba(' + stop.slice(5)) : parseColor(stop);
+      const alpha = stop.startsWith('rgba') ? parseAlpha(stop) : 1;
+      const bg = composite(rgb, alpha, paper);
+      expect(contrast(secFg, bg), 'secondary on ' + stop).toBeGreaterThanOrEqual(4.5);
+    }
+    const secHover = declsFor('.restart-btn.secondary:hover:enabled');
+    expect(contrast(hexOrRgb(secHover.color!), hexOrRgb('#fffaf0')), 'secondary hover light stop').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(hexOrRgb(secHover.color!), hexOrRgb('#f7efdc')), 'secondary hover dark stop').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.chooser .title', 'color')), paper), 'chooser title').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.chooser.reveal .title', 'color')), paper), 'reveal title').toBeGreaterThanOrEqual(4.5);
+    const nFg = hexOrRgb(decl('.chooser .opt .n', 'color'));
+    const mFg = hexOrRgb(decl('.chooser .opt .m', 'color'));
+    for (const [name, fg] of [['n', nFg], ['m', mFg]] as const) {
+      for (const t of [0, 0.5, 1]) {
+        const top = composite(parseColor('rgba(254,250,239,0.98)'), 0.98, paper);
+        const bottom = composite(parseColor('rgba(245,236,214,0.96)'), 0.96, paper);
+        const bg = mix(top, bottom, t);
+        expect(contrast(fg, bg), 'choice opt ' + name + ' t=' + t).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('断线/协议错误遮罩文字签、客户端 toast、计时胶囊均 ≥4.5:1', () => {
+    const fault = declsFor('.chooser.reveal .opt:not(:has(img)) .n');
+    const faultBg = composite(parseColor('rgba(253,242,232,0.97)'), 0.97, paper);
+    expect(contrast(parseColor(fault.color!), faultBg), 'fault line').toBeGreaterThanOrEqual(4.5);
+    const notice = declsFor('#app.table-live #clientNotice');
+    const noticeBg = composite(parseColor(notice.background!), parseAlpha(notice.background!), paper);
+    expect(contrast(parseColor(notice.color!), noticeBg), 'clientNotice').toBeGreaterThanOrEqual(4.5);
+    const timer = declsFor('.overlay-timer');
+    const timerBg = composite(parseColor(timer.background!), parseAlpha(timer.background!), paper);
+    expect(contrast(parseColor(timer.color!), timerBg), 'overlay timer finite').toBeGreaterThanOrEqual(4.5);
+    const unlimited = declsFor('.overlay-timer[data-timer="unlimited"]');
+    expect(contrast(parseColor(unlimited.color!), timerBg), 'overlay timer unlimited').toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('观星面板：纸面标题/列头/卡名/正常与禁用按钮在合成纸底上 ≥4.5:1', () => {
+    const colBg = composite(parseColor('rgba(248,242,226,0.92)'), 0.92, paper);
+    expect(contrast(parseColor(decl('.gx-panel .gx-title', 'color')), paper), 'gx title').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.gx-panel .gx-head', 'color')), colBg), 'gx head').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.gx-panel .gx-name', 'color')), colBg), 'gx name').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(parseColor(decl('.gx-panel .gx-empty', 'color')), colBg), 'gx empty').toBeGreaterThanOrEqual(4.5);
+    const btn = declsFor('.gx-panel .gx-actions button');
+    const btnBg = composite(parseColor(btn.background!), parseAlpha(btn.background!), colBg);
+    expect(contrast(parseColor(btn.color!), btnBg), 'gx action button').toBeGreaterThanOrEqual(4.5);
+    const hover = declsFor('.gx-panel .gx-actions button:hover:not(:disabled)');
+    expect(contrast(parseColor(hover.color!), hexOrRgb('#fff8ea')), 'gx action hover').toBeGreaterThanOrEqual(4.5);
+    const dis = declsFor('.gx-panel .gx-actions button:disabled');
+    const disBg = composite(parseColor(dis.background!), parseAlpha(dis.background!), colBg);
+    expect(contrast(parseColor(dis.color!), disBg), 'gx action disabled').toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('原版行动按钮 .pb 禁用/常态/悬停均 ≥4.5:1，且不再用透明底（background-image 非 none）', () => {
+    const dis = declsFor('#app.table-live .pb:disabled');
+    expect(dis.background).toContain('linear-gradient');
+    expect(dis['background-image']).toBeUndefined();
+    expect(gradientMinContrast(parseColor(dis.color!), dis.background!).min, 'pb disabled').toBeGreaterThanOrEqual(4.5);
+    const base = declsFor('#app.table-live .pb');
+    expect(base['background-image']).toBeUndefined();
+    const baseBg = composite(parseColor('rgba(252,247,234,0.96)'), 0.96, paper);
+    expect(contrast(parseColor(base.color!), baseBg), 'pb base').toBeGreaterThanOrEqual(4.5);
+    const hover = declsFor('#app.table-live .pb:hover:enabled');
+    expect(hover['background-image']).toBeUndefined();
+    expect(gradientMinContrast(parseColor(hover.color!), hover.background!).min, 'pb hover').toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('已揭晓通用徽章改为墨青渐变后白字 ≥4.5:1（仍由单一规则驱动）', () => {
+    const d = declsFor('.tile .idbadge.kind-revealed');
+    const r = gradientMinContrast(parseColor(d.color!), d.background!);
+    expect(r.min, `generic revealed min ${r.min.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerView, ServerMessage, ViewerState } from '../src/protocol';
-import { HIDDEN_HAND_OPTION } from '../src/web/client/answers';
 import { buildGraceView } from '../src/web/client/grace';
 import {
   equipmentTooltip,
@@ -15,6 +14,7 @@ import {
   type ActivePrompt,
   type InteractionState,
 } from '../src/web/client/interaction';
+import type { PickOptionView } from '../src/web/client/pick';
 import { deriveViewAsPlans, viewAsBannerText, viewAsIntentOptions } from '../src/web/client/plans';
 import {
   buildSkillButtons,
@@ -299,12 +299,15 @@ describe('web client view-model · 出牌/目标/ViewAs/Spear 交互态', () => 
       [2, false, false],
     ]);
     expect(vm.table.seats.map((seat) => seat.selectable)).toEqual([false, false]);
+    // phase49 M3 §3.3.1：普通 play 用一行直选轻提示替代长 askText；计时仍来自同一 display。
     expect(vm.table.banner).toEqual({
-      text: '轮到你出牌：选一张牌与目标，或点技能按钮发动技能',
+      text: '出牌阶段 · 请选一张牌或发动技能',
       tone: 'act',
+      variant: 'direct',
       countdownMs: 30000,
       countdownLabel: '剩余 30 秒',
     });
+    expect(vm.pick).toBeUndefined();
     expect(vm.table.confirmEnabled).toBe(false);
     expect(vm.table.cancelEnabled).toBe(true);
     expect(vm.table.skillButtons.find((button) => button.skill === 'zhiheng')).toMatchObject({ action: 'active', enabled: true });
@@ -315,6 +318,8 @@ describe('web client view-model · 出牌/目标/ViewAs/Spear 交互态', () => 
       [1, true, true],
       [2, false, false],
     ]);
+    expect(vm.table.banner?.text).toBe('杀 · 请点选一名其他角色');
+    expect(vm.table.banner?.variant).toBe('direct');
     expect(vm.table.seats.map((seat) => seat.selectable)).toEqual([false, false]);
     expect(vm.table.confirmEnabled).toBe(false);
     controller.handleTargets({ queryId: 'q1', requestId: 'p1', optionId: 'c1', legalSeats: [1] });
@@ -332,6 +337,9 @@ describe('web client view-model · 出牌/目标/ViewAs/Spear 交互态', () => 
     vm = view(state, controller.getState(), 0);
     expect(vm.table.confirmEnabled).toBe(true);
     expect(vm.table.submitting).toBe(false);
+    // 目标已足可确认：轻提示改为提醒显式确认/右键，不自动提交（仍只有先前的 queryTargets 帧）
+    expect(vm.table.banner?.text).toBe('杀 · 已选 1 个目标，点确认或右键已选牌');
+    expect(sent.filter((m) => m.t === 'answer')).toHaveLength(0);
     controller.confirm();
     vm = view(state, controller.getState(), 0);
     expect(vm.table.submitting).toBe(true);
@@ -341,7 +349,7 @@ describe('web client view-model · 出牌/目标/ViewAs/Spear 交互态', () => 
     expect(vm.table.hand.map((entry) => [entry.selectable, entry.selected])).toEqual([[false, true], [false, false]]);
     expect(vm.table.seats[1]).toMatchObject({ selectable: false, targeted: true });
     expect(vm.table.skillButtons.find((button) => button.skill === 'zhiheng')).toMatchObject({ enabled: false, reason: '操作已提交，等待服务端回复' });
-    expect(vm.table.banner?.text).toContain('轮到你出牌');
+    expect(vm.table.banner?.text).toBe('杀 · 已提交，等待服务端处理');
     controller.syncPrompt(undefined);
     state = deliver(state, parseServerVariant('promptClosed', (raw) => {
       raw.seq = 4;
@@ -705,41 +713,76 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     });
     vm = view(general.state, createInteractionState(), 0);
     expect(vm.chooser?.title).toBe('选择你的武将');
+    // phase49 M1：general-selection 走极简牌阵 + 本机草稿；初始不预选，确认禁用。
+    expect(vm.chooser).toMatchObject({ presentation: 'general-lineup', confirmEnabled: false, locked: false });
     const [caocao, unknown] = vm.chooser!.options;
     expect(caocao).toMatchObject({
       label: '曹操',
       sub: '魏 · 4 体力',
       image: '/assets/image/general/caocao.jpg',
       value: 'caocao',
+      selected: false,
     });
     expect(caocao!.info).toMatchObject({ kind: '武将 · 候选', title: '曹操', subtitle: '势力 魏 · 体力上限 4' });
     expect(caocao!.info?.sections.map((section) => section.heading)).toEqual(['奸雄', '护驾（主公技）']);
-    expect(unknown).toEqual({ label: '未知武将', value: 'unknown' });
+    expect(unknown).toEqual({ label: '未知武将', value: 'unknown', selected: false });
     expect(JSON.stringify(vm.chooser)).not.toContain('function');
+    const gc = controllerFor(general.active);
+    gc.controller.choose('caocao');
+    expect(gc.sent, '选将草稿不发帧').toEqual([]);
+    vm = view(general.state, gc.controller.getState(), 0);
+    expect(vm.chooser).toMatchObject({ presentation: 'general-lineup', confirmEnabled: true, locked: false });
+    expect(vm.chooser?.options.map((option) => option.selected)).toEqual([true, false]);
+    expect(vm.table.confirmEnabled).toBe(true);
+    gc.controller.confirm();
+    expect(gc.sent).toEqual([{ v: 3, t: 'answer', requestId: general.active.requestId, answer: { kind: 'choice', value: 'caocao' } }]);
+    vm = view(general.state, gc.controller.getState(), 0);
+    expect(vm.chooser).toMatchObject({ confirmEnabled: false, locked: true });
+    expect(vm.chooser?.options[0]?.selected).toBe(true);
 
+    // phase49 M3：所有 choose-card 退出旧全屏 chooser，改由中央选牌纯模型 pick 输出。
     const guzheng = withPrompt('prompt-choose-card', (prompt) => {
       prompt.reason = 'guzheng';
       prompt.handCount = 2;
     });
     vm = view(guzheng.state, createInteractionState(), 0);
-    expect(vm.chooser).toEqual({
-      title: '选一张牌',
-      options: [
-        { label: '【杀】♠7', sub: '弃牌堆里此阶段弃置的手牌（固政）', image: '/assets/image/card/slash.png', value: 'c0' },
-        { label: '【闪】♥2', sub: '弃牌堆里此阶段弃置的手牌（固政）', image: '/assets/image/card/jink.png', value: 'c1' },
-        { label: '一张手牌', sub: '共 2 张（暗牌）', value: HIDDEN_HAND_OPTION },
-      ],
-      timer: vm.timer,
+    expect(vm.chooser).toBeUndefined();
+    expect(vm.pick).toMatchObject({
+      presentation: 'central-pick', scene: 'card', reason: 'guzheng', title: '固政', confirmLabel: '确认返还',
+      caption: '选你弃牌堆一张牌', confirmEnabled: false, submitting: false, hiddenHandCount: 2, phase: 'choosing',
     });
+    const gzFace = (option: PickOptionView): [string, string, string] => {
+      const face = option.face;
+      if (face.kind === 'hidden-hand') return ['hidden-hand', face.key, face.backing];
+      if (face.kind === 'card') return ['card', face.optionId, face.image];
+      return ['taken', String(face.cardId), face.image];
+    };
+    expect(vm.pick!.options.map(gzFace)).toEqual([
+      ['card', 'c0', '/assets/image/big-card/slash.png'],
+      ['card', 'c1', '/assets/image/big-card/jink.png'],
+      ['hidden-hand', 'hidden-hand:1', '/assets/image/system/card-back.png'],
+      ['hidden-hand', 'hidden-hand:2', '/assets/image/system/card-back.png'],
+    ]);
     expect(vm.table.cancelEnabled).toBe(false);
+    expect(vm.table.confirmEnabled).toBe(false);
+    // 草稿只改模型选中/确认态；未确认前不提交
+    const gz = controllerFor(guzheng.active);
+    gz.controller.pick('hidden-hand:2');
+    vm = view(guzheng.state, gz.controller.getState(), 0);
+    expect(vm.pick!.options.map((option) => option.selected)).toEqual([false, false, false, true]);
+    expect(vm.pick!.confirmEnabled).toBe(true);
+    expect(vm.table.confirmEnabled, '中央选牌期间底部旧确认钮不成为第二入口').toBe(false);
+    expect(vm.table.hand.every((entry) => !entry.selectable)).toBe(true);
+    expect(vm.table.skillButtons.every((button) => !button.enabled)).toBe(true);
     const qiaobian = withPrompt('prompt-choose-card', (prompt) => {
       prompt.reason = 'qiaobian';
       prompt.handCount = 0;
     });
     vm = view(qiaobian.state, createInteractionState(), 0);
-    expect(vm.chooser?.options.map((option) => [option.label, option.sub, option.value])).toEqual([
-      ['【杀】♠7', '区域里的明牌', 'c0'],
-      ['【闪】♥2', '区域里的明牌', 'c1'],
+    expect(vm.chooser).toBeUndefined();
+    expect(vm.pick).toMatchObject({ scene: 'card', reason: 'qiaobian', title: '巧变', confirmLabel: '确认移走', caption: '选你区域里的一张牌', hiddenHandCount: 0 });
+    expect(vm.pick!.options.map((option) => [option.face.kind === 'hidden-hand' ? option.face.ordinal : option.face.kind === 'taken' ? 0 : option.face.cardId, option.ariaLabel])).toEqual([
+      [1, '【杀】♠7'], [2, '【闪】♥2'],
     ]);
   });
 
@@ -841,11 +884,32 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     expect(vm.table.confirmEnabled).toBe(false);
     expect(vm.table.cancelEnabled).toBe(false);
     expect(vm.table.banner).toMatchObject({ text: '请在五谷区选择一张亮出的牌', countdownMs: 30000, countdownLabel: '剩余 30 秒' });
-    // 已选牌 clickGrace 被拒；点未选的 c1 → 乐观灰化 + 提交锁
-    controller.clickGrace('c0', state.game.grace!, 0);
+    // phase49 M3：中央五谷模型（亮出两张，第一张已被电脑1选走）
+    expect(vm.pick).toMatchObject({ scene: 'grace', reason: 'amazing_grace', title: '五谷丰登', confirmLabel: '确认获得', phase: 'choosing', confirmEnabled: false, hiddenHandCount: 0 });
+    expect(vm.pick!.caption).toBe('2 张明牌，选一张获得');
+    expect(vm.pick!.timerLabel).toBe('剩余 30 秒');
+    expect(vm.pick!.timerMode).toBe('finite');
+    expect(vm.pick!.options[0]).toMatchObject({ selected: false, disabled: true, selectable: false, face: { kind: 'taken', cardId: 1, takenByName: '电脑1' } });
+    expect(vm.pick!.options[1]).toMatchObject({ selected: false, disabled: false, selectable: true, face: { kind: 'card', cardId: 2, objectName: 'jink', optionId: 'c1', image: '/assets/image/big-card/jink.png' } });
+    // 已选牌 pick 被拒；点未选的 c1 只改本机草稿（零帧、不提前标人/不提交）
+    controller.pick('c0', state.game.grace!, 0);
     expect(sent).toHaveLength(0);
-    controller.clickGrace('c1', state.game.grace!, 0);
+    expect(controller.getState().pick).toEqual({ kind: 'grace' });
+    controller.pick('c1', state.game.grace!, 0);
+    expect(sent, '确认前不得发帧').toHaveLength(0);
+    expect(controller.getState().graceOptimistic).toBeUndefined();
+    expect(controller.getState().submitting).toBe(false);
+    vm = view(state, controller.getState(), 0);
+    expect(vm.table.submitting).toBe(false);
+    expect(vm.pick!.options.map((option) => option.selected)).toEqual([false, true]);
+    expect(vm.pick!.confirmEnabled).toBe(true);
+    expect(vm.table.grace!.cards[1]!.takenBy, '草稿不写入权威 grace').toBeUndefined();
+    expect(vm.table.confirmEnabled).toBe(false);
+    expect(vm.table.hand.every((entry) => !entry.selectable)).toBe(true);
+    // 唯一确认：恰一帧 + 乐观灰化 + 提交锁
+    controller.confirm(state.game.grace!, 0);
     expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({ v: 3, t: 'answer', requestId: 'p10', answer: { kind: 'card', optionId: 'c1' } });
     expect(controller.getState().graceOptimistic).toEqual({ requestId: 'p10', optionId: 'c1', cardId: 2 });
     vm = view(state, controller.getState(), 0);
     expect(vm.table.grace!.cards.map((card) => [card.card.id, card.takenBy, card.selectable, card.optionId])).toEqual([
@@ -853,12 +917,16 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
       [2, { seat: 0, name: '你' }, false, 'c1'],
     ]);
     expect(vm.table.submitting).toBe(true);
+    expect(vm.pick).toMatchObject({ phase: 'submitting', submitting: true, confirmEnabled: false });
+    expect(vm.pick!.caption).toBe('已选，等待其他角色选择');
+    expect(vm.pick!.options[1]).toMatchObject({ selected: false, disabled: true, face: { kind: 'taken', cardId: 2, takenByName: '你' } });
+    expect(vm.pick!.options.every((option) => option.disabled)).toBe(true);
     // 旧 requestId 的乐观标记不叠加到当前询问
     const staleOpt = { ...controller.getState(), graceOptimistic: { requestId: 'old', optionId: 'c1', cardId: 2 }, submitting: false };
     const staleView = view(state, staleOpt, 0);
     expect(staleView.table.grace!.cards[1]!.takenBy).toBeUndefined();
     expect(staleView.table.grace!.cards[1]!.selectable).toBe(true);
-    // INVALID_ANSWER 回滚乐观与锁（不伪作已选）
+    // INVALID_ANSWER 回滚乐观与锁（不伪作已选），保留草稿高亮可重试
     controller.handleError('INVALID_ANSWER', { command: 'answer', requestId: 'p10' });
     vm = view(state, controller.getState(), 0);
     expect(vm.table.submitting).toBe(false);
@@ -866,8 +934,12 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
       [1, { seat: 1, name: '电脑1' }, false],
       [2, undefined, true],
     ]);
-    // timeout：服务端 promptClosed → 清 prompt/草稿，五谷已选仍按权威保留，超时未选不伪作「你」
-    controller.clickGrace('c1', state.game.grace!, 0);
+    expect(controller.getState().pick?.selected).toBe('c1');
+    expect(vm.pick).toMatchObject({ phase: 'choosing', confirmEnabled: true });
+    expect(vm.pick!.options[1]).toMatchObject({ selected: true, selectable: true });
+    // timeout：再次提交后服务端 promptClosed → 清 prompt/草稿与乐观，五谷已选仍按权威保留，超时未选不伪作「你」
+    controller.confirm(state.game.grace!, 0);
+    expect(sent).toHaveLength(2);
     controller.syncPrompt(undefined);
     const closed = serverVariant('promptClosed', (raw) => {
       raw.seq = 6;
@@ -882,7 +954,13 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
       [1, { seat: 1, name: '电脑1' }, false, undefined],
       [2, undefined, false, undefined],
     ]);
-    // grace-finished → 清场（table.grace undefined）
+    expect(controller.getState().pick).toBeUndefined();
+    // 亮牌仍在、人类询问已关闭（AI 选择中）：中央明牌进入可读等待态，无可确认、无计时
+    expect(vm.pick).toMatchObject({ scene: 'grace', phase: 'waiting', confirmEnabled: false, timerMode: 'none' });
+    expect('timerLabel' in vm.pick!).toBe(false);
+    expect(vm.pick!.caption).toBe('亮出 2 张 · 等待其他角色选择');
+    expect(vm.pick!.options.every((option) => option.disabled)).toBe(true);
+    // grace-finished → 清场（table.grace 与 pick 都消失）
     const finished = parseServerVariant('event-state-grace-distribution', (raw) => {
       raw.seq = 7;
       raw.event = { kind: 'grace-finished', state: viewer };
@@ -890,6 +968,7 @@ describe('web client view-model · 选牌/弃牌/响应/选人/面板/观星', (
     state = deliver(state, finished);
     vm = view(state, controller.getState(), 7);
     expect(vm.table.grace).toBeUndefined();
+    expect(vm.pick).toBeUndefined();
   });
 });
 
@@ -902,7 +981,7 @@ describe('web client view-model · 交互反馈透传（C1 缺口修正）', () 
     const draft: InteractionState = { ...createInteractionState(), notice: '操作未被接受，请重试' };
     const vm = view(state, draft, 0);
     expect(vm.notice).toBe('操作未被接受，请重试');
-    expect(vm.table.banner?.text).toContain('轮到你出牌');
+    expect(vm.table.banner?.text).toBe('出牌阶段 · 请选一张牌或发动技能');
     expect(JSON.stringify(vm)).toContain('操作未被接受，请重试');
   });
 });

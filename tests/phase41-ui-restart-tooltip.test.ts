@@ -5,7 +5,7 @@ import { Rng } from '../src/engine/rng';
 import { generalCandidateTooltip } from '../src/web/client/info';
 import { explicitSeed, explicitSuccessor as successorSeed, withSeed } from '../src/web/client/setup';
 import { PointerLatch } from '../src/web/client/pointer-latch';
-import { TOOLTIP_GAP, TOOLTIP_MARGIN, placeAnchored, placeNearPointer } from '../src/web/ui/tooltip';
+import { TOOLTIP_ABOVE_GAP, TOOLTIP_GAP, TOOLTIP_MARGIN, placeAboveAnchor, placeAnchored, placeNearPointer } from '../src/web/ui/tooltip';
 
 /**
  * phase41：终局「重新开始」种子语义 + 选将候选悬停武将信息（纯逻辑测试）。
@@ -260,6 +260,44 @@ describe('浮层定位几何（phase41）：边缘翻转并夹在视口内', () 
     const clamped = placeNearPointer(5000, 5000, size, viewport);
     expect(clamped.left).toBe(viewport.width - size.width - TOOLTIP_MARGIN);
     expect(clamped.top).toBe(viewport.height - size.height - TOOLTIP_MARGIN);
+  });
+});
+
+describe('phase49 M1 · 选将纸签上方优先定位与夹取', () => {
+  const size = { width: 434, height: 284 };
+  it('默认浮在卡片正上方居中，与牌顶留 20px 间距；对应 1600×1000 定稿位置', () => {
+    const viewport = { width: 1600, height: 1000 };
+    const anchor = { left: 426, top: 341, right: 654, bottom: 672 };
+    const placed = placeAboveAnchor(anchor, size, viewport);
+    expect(placed).toEqual({ left: 323, top: 37, placement: 'above' });
+    expect(placed.left + size.width / 2).toBe(540);
+    expect(placed.top + size.height).toBe(anchor.top - TOOLTIP_ABOVE_GAP);
+  });
+  it('左右边缘居中后夹在视口边距内；不溢出', () => {
+    const viewport = { width: 1600, height: 1000 };
+    const leftMost = placeAboveAnchor({ left: 0, top: 341, right: 228, bottom: 672 }, size, viewport);
+    expect(leftMost.left).toBe(TOOLTIP_MARGIN);
+    expect(leftMost.top).toBe(37);
+    const rightMost = placeAboveAnchor({ left: 1372, top: 341, right: 1600, bottom: 672 }, size, viewport);
+    expect(rightMost.left).toBe(viewport.width - size.width - TOOLTIP_MARGIN);
+  });
+  it('上方放不下翻到卡片下方；下方也不够时改到右侧，再窄则夹回视口', () => {
+    const below = placeAboveAnchor({ left: 240, top: 100, right: 468, bottom: 431 }, { width: 300, height: 280 }, { width: 1600, height: 1000 });
+    expect(below.placement).toBe('below');
+    expect(below.top).toBe(431 + TOOLTIP_ABOVE_GAP);
+    const right = placeAboveAnchor({ left: 800, top: 100, right: 1028, bottom: 431 }, { width: 434, height: 500 }, { width: 2000, height: 600 });
+    expect(right.placement).toBe('right');
+    expect(right.left).toBe(1028 + TOOLTIP_ABOVE_GAP);
+    expect(right.top).toBeGreaterThanOrEqual(TOOLTIP_MARGIN);
+    expect(right.top + 500).toBeLessThanOrEqual(600 - TOOLTIP_MARGIN);
+    for (const viewport of [{ width: 800, height: 600 }, { width: 520, height: 420 }, { width: 320, height: 260 }]) {
+      const tinySize = { width: Math.min(434, viewport.width - 2 * TOOLTIP_MARGIN), height: Math.min(360, viewport.height - 2 * TOOLTIP_MARGIN) };
+      const placed = placeAboveAnchor({ left: viewport.width / 2 - 110, top: 120, right: viewport.width / 2 + 110, bottom: 350 }, tinySize, viewport);
+      expect(placed.left).toBeGreaterThanOrEqual(TOOLTIP_MARGIN);
+      expect(placed.top).toBeGreaterThanOrEqual(TOOLTIP_MARGIN);
+      expect(placed.left + tinySize.width).toBeLessThanOrEqual(Math.max(TOOLTIP_MARGIN, viewport.width - TOOLTIP_MARGIN));
+      expect(placed.top + tinySize.height).toBeLessThanOrEqual(Math.max(TOOLTIP_MARGIN, viewport.height - TOOLTIP_MARGIN));
+    }
   });
 });
 
