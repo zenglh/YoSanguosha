@@ -55,7 +55,9 @@ describe('web client boundary · 纯客户端层源码扫描', () => {
     for (const [key, mod] of Object.entries(clientSources)) {
       const text = stripComments(sourceText(mod));
       const specs = importSpecifiers(text);
-      if (!key.endsWith('pointer-latch.ts')) expect(specs.length, `${key} should have imports`).toBeGreaterThan(0);
+      // 自洽纯函数模块无需 import；其余纯层文件仍须有 import 以证明扫描确实读到非空源码。
+      const selfContained = /\/(pointer-latch|table-layout)\.ts$/;
+      if (!selfContained.test(key)) expect(specs.length, `${key} should have imports`).toBeGreaterThan(0);
       for (const spec of specs) {
         expect(allowed(spec), `${key} imports forbidden ${spec}`).toBe(true);
         expect(spec).not.toMatch(/engine|\/ai\/|server|\/shared\/(?!names)|node:|^ws$|^\.\.\/(answer|selection|card-plans|request|human-agent|main|table|grace|setup|pace|info|r4-interactions|log|names|seed|session-gate)/);

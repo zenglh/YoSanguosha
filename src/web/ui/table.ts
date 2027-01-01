@@ -11,7 +11,8 @@ import { fitScale } from './stage';
 import { handHeaderText } from '../client/view-model';
 import { PointerLatch } from '../client/pointer-latch';
 import { describeHp } from '../client/hp-hud';
-import { bannerLineCount, layoutSeatColumns } from '../client/table-layout';
+import { bannerLineCount, layoutTableStage } from '../client/table-layout';
+import type { TableStageLayout } from '../client/table-layout';
 import { CARD_BACK_SRC, CARD_FACE_SRC, EQUIP_FALLBACK_SRC, GENERAL_ART_SRC, cardFaceSrc, equipFaceSrc } from './card-art';
 import type { Pace } from '../client/pace';
 import type { BannerView, ChooserIdentityModel, ChooserModel, RevealModel, TableView } from '../client/view-model';
@@ -142,6 +143,12 @@ export class Table {
   private readonly now: () => number;
   private prefillSeed: number | undefined;
   private noticeNode: HTMLElement | undefined;
+  /** phase50：实时牌桌比例（CSS 变量写在本局 .table 上；ResizeObserver 只更新数值，不重建 DOM）。 */
+  private table: HTMLElement | null = null;
+  private foeRowTop: HTMLElement | null = null;
+  private opponentCount = 0;
+  /** 环周落点按 orderFrom 对手顺序；只作呈现坐标映射，不参与座次/行动顺序。 */
+  private opponentSeats: number[] = [];
 
   constructor(
     private readonly stage: HTMLElement,
@@ -149,6 +156,13 @@ export class Table {
     options?: { readonly now?: () => number },
   ) {
     this.now = options?.now ?? (() => performance.now());
+    if (typeof ResizeObserver !== 'undefined') {
+      // 观察 #stage 尺寸；showSetup/终局清空 DOM 时 table 已断开连接，apply 直接跳过。
+      new ResizeObserver(() => {
+        if (!this.table || !this.table.isConnected || this.humanSeat < 0) return;
+        this.applyStageLayout(layoutTableStage(this.opponentCount, this.stage.clientWidth, this.stage.clientHeight));
+      }).observe(this.stage);
+    }
   }
 
   /**
@@ -177,7 +191,9 @@ export class Table {
 
     // 牌桌舞台 #stage 是独立于日志栏的游戏本体区域：表盘/箭头/选择遮罩/悬停卡都只在这里
     const table = el('div', 'table');
+    this.table = table;
     const rowTop = el('div', 'row-top');
+    this.foeRowTop = rowTop;
     const band = el('div', 'band');
     const sideLeft = el('div', 'side');
     const sideRight = el('div', 'side');
@@ -185,7 +201,7 @@ export class Table {
     this.center = center;
 
     const piles = el('div', 'piles');
-    piles.append(pile('牌堆', 'back'), pile('弃牌', 'back'));
+    piles.append(pile('牌堆', 'back', 'draw'), pile('弃牌', 'back', 'discard'));
     this.subtitle = el('div', 'subtitle');
     this.stageTitle = el('div', 'stage-title');
     this.judgeBox = el('div', 'judgebox');
@@ -315,20 +331,14 @@ export class Table {
     // 座位分配（phase49 M2）：自己左下；所有对手在上方纸雾看台按纯布局函数排成一行或多行。
     // sideLeft/sideRight 仅为旧 DOM 兼容保留空壳，不再把对手拆到左右两侧。
     const opponents = orderFrom(players, humanSeat);
-    const seatLayout = layoutSeatColumns(opponents.length, this.stage.clientWidth || window.innerWidth);
-    rowTop.className = 'row-top foe-stands';
-    rowTop.dataset.density = seatLayout.density;
-    rowTop.dataset.rows = seatLayout.rows.join(',');
-    rowTop.dataset.columns = String(seatLayout.columns);
-    rowTop.style.setProperty('--foe-gap', `${seatLayout.gap}px`);
-    rowTop.style.setProperty('--foe-card-w', `${seatLayout.cardWidth}px`);
-    let cursor = 0;
-    for (const count of seatLayout.rows) {
-      const row = el('div', 'foe-row');
-      for (const player of opponents.slice(cursor, cursor + count)) row.append(this.buildTile(player));
-      cursor += count;
-      rowTop.append(row);
-    }
+    this.opponentCount = opponents.length;
+    this.opponentSeats = opponents.map((player) => player.seat);
+    // phase50：图幅/中央舞台/手牌安全区/环周落点统一由纯布局函数产出；DOM 仍按 orderFrom 顺序挂载。
+    const seatLayout = layoutTableStage(opponents.length, this.stage.clientWidth || window.innerWidth, this.stage.clientHeight || window.innerHeight);
+    const ringRow = el('div', 'foe-row');
+    for (const player of opponents) ringRow.append(this.buildTile(player));
+    rowTop.append(ringRow);
+    this.applyStageLayout(seatLayout);
     void sideLeft; void sideRight;
     // 悬停信息统一委托：座位立绘/装备/判定/自己看板/自己的装备与判定都带 data-info。
     // 信息卡挂在牌桌舞台内；stage.textContent='' 已清掉旧卡，这里每局重建同一个 #uiTooltip（始终只 1 个）。
@@ -346,6 +356,71 @@ export class Table {
     this.chooserRow.addEventListener('focusout', () => this.tooltip?.hide());
     this.chooserRow.addEventListener('keydown', (event) => {
       if ((event as KeyboardEvent).key === 'Escape') this.tooltip?.hide();
+    });
+  }
+
+  /** phase50：把纯布局结果写到本局牌桌的 CSS 变量 / data 属性；不触碰逻辑、ARIA、计时。 */
+  private applyStageLayout(layout: TableStageLayout): void {
+    const table = this.table;
+    if (!table) return;
+    table.dataset.p50Tier = layout.tier;
+    const px = (name: string, value: number): void => { table.style.setProperty(name, `${value}px`); };
+    px('--p50-fig-w', layout.selfW);
+    px('--p50-foe-w', layout.foeCardW);
+    px('--p50-self-h', layout.selfH);
+    px('--p50-play-w', layout.playW);
+    px('--p50-play-h', layout.playH);
+    px('--p50-play-shrink-w', layout.playShrinkW);
+    px('--p50-play-shrink-h', layout.playShrinkH);
+    px('--p50-pile-w', layout.pileW);
+    px('--p50-pile-h', layout.pileH);
+    px('--p50-pile-inset', layout.pileInset);
+    px('--p50-meta-w', layout.metaW);
+    px('--p50-name-fs', layout.nameFs);
+    px('--p50-selfbar-h', layout.selfbarH);
+    px('--p50-info-h', layout.infoH);
+    px('--p50-band-top', layout.bandTop);
+    px('--p50-piles-top', layout.pilesTop);
+    px('--p50-play-multi-w', layout.playMultiW);
+    px('--p50-play-multi-h', layout.playMultiH);
+    px('--p50-play-multi-top', layout.playMultiTop);
+    px('--p50-play-multi-inset', layout.playMultiInset);
+    px('--p50-title-top', layout.titleTop);
+    px('--p50-band-bottom-offset', layout.bandBottomOffset);
+    px('--p50-piles-bottom-offset', layout.pilesBottomOffset);
+    px('--m3-bb', layout.bannerBottomOffset);
+    px('--m3-infoh', layout.infoH);
+    px('--p50-bh-single', layout.bannerSingleH);
+    px('--p50-bh-extra', layout.bannerExtraLineH);
+    px('--p50-safe-top', layout.handSafeTop);
+    px('--p50-safe-x', layout.handSafeX);
+    px('--p50-safe-bottom', layout.handSafeBottom);
+    px('--p50-lift-hover', layout.handLiftHover);
+    px('--p50-lift-selected', layout.handLiftSelected);
+    px('--hand-card-w', layout.handW);
+    px('--p50-art-h', layout.artH);
+    // 兼容仍被 M2/M3b 规则引用的变量名（同一数值单源）。
+    px('--m2-self-cap', layout.selfW);
+    px('--foe-h-cap', layout.foeCardW);
+    px('--selfbar-h', layout.selfbarH);
+    const rowTop = this.foeRowTop;
+    if (rowTop) {
+      rowTop.className = 'row-top foe-stands';
+      rowTop.dataset.layout = 'ring';
+      rowTop.dataset.density = layout.density;
+      rowTop.dataset.rows = String(layout.ring.length);
+      rowTop.dataset.columns = String(layout.ring.length);
+      rowTop.style.setProperty('--foe-card-w', `${layout.foeCardW}px`);
+    }
+    layout.ring.forEach((slot, index) => {
+      const seat = this.opponentSeats[index];
+      const tile = seat === undefined ? undefined : this.tiles.get(seat);
+      if (!tile) return;
+      tile.style.setProperty('--p50-tile-x', `${slot.x}px`);
+      tile.style.setProperty('--p50-tile-y', `${slot.y}px`);
+      tile.dataset.ringSlot = slot.slot;
+      tile.dataset.ringIndex = String(index);
+      tile.dataset.ringCompact = layout.foeCardW < layout.selfW ? 'true' : 'false';
     });
   }
 
@@ -996,7 +1071,8 @@ export class Table {
     const face = el('div', 'facebadge');
     const chain = el('div', 'chainbadge');
     const buqu = el('div', 'buqu');
-    art.append(img, hud, face, chain, buqu);
+    const equips = el('div', 'equips');
+    art.append(img, hud, face, chain, buqu, equips);
     const meta = el('div', 'tile-meta');
     const handnum = el('div', 'handnum');
     const fan = el('span', 'hand-fan');
@@ -1016,6 +1092,7 @@ export class Table {
     countNum.textContent = String(player.handCount);
     countText.append(countLabel, countNum);
     handnum.append(fan, countText);
+    art.append(handnum);
     const name = el('div', 'nm');
     const nameText = el('span', 'nm-text');
     nameText.textContent = player.name;
@@ -1030,8 +1107,7 @@ export class Table {
     });
     name.append(nameText, idBadge);
     const ord = el('div', 'ord');
-    const equips = el('div', 'equips');
-    meta.append(name, handnum, equips, ord);
+    meta.append(name, ord);
     body.append(art, meta);
     tile.append(judge, body);
     const seat = player.seat;
@@ -1480,6 +1556,7 @@ export class Table {
     this.stageTitle.hidden = !view.phaseTitle;
     // 有真实出牌展示时让牌面当主角；中央大字/提示退回，不压原版大牌。
     this.center.classList.toggle('has-played', view.played.length > 0);
+    this.played.classList.toggle('multi', view.played.length >= 2);
 
     const seq = view.played.at(-1)?.seq ?? -1;
     if (seq !== this.playedSeq) {
@@ -1724,8 +1801,8 @@ function tag(text: string): HTMLElement {
   return node;
 }
 
-function pile(label: string, kind: string): HTMLElement {
-  const node = el('div', 'pile');
+function pile(label: string, kind: string, role: 'draw' | 'discard'): HTMLElement {
+  const node = el('div', `pile pile-${role}`);
   const back = el('div', kind);
   const name = document.createElement('b');
   name.textContent = label;
@@ -1808,10 +1885,11 @@ function renderEquips(container: HTMLElement, player: Pick<PlayerView, 'seat' | 
     const card = player.equips.find((equip) => equip.slot === slot)?.card;
     if (!card) continue;
     const img = document.createElement('img');
-    img.src = equipFaceSrc(card.objectName);
+    // phase50：对手明置装备用原版整牌小图（Blade/Halberd 走无大图回退 card/），叠在武将卡左下作纸签。
+    img.src = cardFaceSrc(card.objectName);
     img.alt = cardLabel(card);
     img.draggable = false;
-    img.addEventListener('error', () => { img.src = EQUIP_FALLBACK_SRC(card.objectName); }, { once: true });
+    img.addEventListener('error', () => { img.src = CARD_FACE_SRC(card.objectName); }, { once: true });
     const key = `equip:${player.seat}:${slot}`;
     img.dataset.info = key;
     info.set(key, equipmentTooltip(card.objectName));

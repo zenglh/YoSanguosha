@@ -1639,3 +1639,337 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
   #app.table-live .arrow-layer .arrow { animation:none !important; }
   #app.table-live .arrow-layer .arrow { stroke-dashoffset:0; }
 }
+
+/* ==========================================================================
+   phase50 · 牌桌比例重排 + 环周坐席（owner 2026-01-01 真实截图与追加反馈）
+   - 对手沿环形/矩形环线散列在中央舞台四周（左右侧低位 + 顶排内列；6–8 人顶排加密/紧凑档略缩），
+     自己保持左下；只改呈现坐标 --p50-tile-x/y，不改 seat/action 顺序。
+   - 座位武将退居配角；牌堆/弃牌与同档武将等尺度位于环内两侧；中央出牌展示是最大图幅（单张 hero；双张收小叠签/窄屏列式）。
+   - 手牌滚动容器留足上浮/焦点环安全区。
+   数值由 client/table-layout.ts layoutTableStage 单源写入 .table[data-p50-tier] 的 --p50-* 变量。
+   ========================================================================== */
+#app.table-live .table[data-p50-tier] {
+  --m3-bh: calc(var(--p50-bh-single, 24px) + (var(--m3-lines, 1) - 1) * var(--p50-bh-extra, 22px));
+  --p50-play-gap: 24px;
+  --p50-play-label-gap: 10px;
+}
+
+/* ---------- 环周坐席定位：所有 .tile 绝对坐标来自纯布局 ring ---------- */
+#app.table-live .table[data-p50-tier] .foe-stands {
+  position: absolute; z-index: 6; left: 0; right: 0; top: 0; bottom: 0; display: block; padding: 0; margin: 0; pointer-events: none;
+}
+#app.table-live .table[data-p50-tier] .foe-row { display: contents; }
+#app.table-live .table[data-p50-tier] .tile {
+  position: absolute; left: var(--p50-tile-x, 0px); top: var(--p50-tile-y, 0px); display: block; flex: none; width: var(--p50-foe-w); margin: 0; padding: 0;
+  color: var(--ink); pointer-events: auto;
+}
+
+/* ---------- 中央：标题 / 判定签 / 出牌展示 ---------- */
+#app.table-live .table[data-p50-tier] .center .subtitle { display: none; }
+#app.table-live .table[data-p50-tier] .center .stage-title {
+  top: var(--p50-title-top, var(--p50-band-top)); bottom: calc(var(--m3-bb) + var(--m3-bh) + 4px); height: max-content; margin: auto 0;
+  font-size: clamp(34px, 2.9vw, 54px); letter-spacing: .12em; text-indent: .12em;
+}
+/* 无出牌展示时，即使处于直选轻提示，大号阶段题字也作为中央舞台的留白锚点；出牌/判定登场即让位。 */
+#app.table-live .table[data-p50-tier] .center.hint-direct:not(.has-played):not(.judging) .stage-title { display: block; }
+#app.table-live .table[data-p50-tier] .center.has-played .stage-title,
+#app.table-live .table[data-p50-tier] .center.judging .stage-title { display: none; }
+#app.table-live .table[data-p50-tier] .judgebox {
+  top: var(--p50-band-top); bottom: calc(var(--m3-bb) + var(--m3-bh) + 4px); margin: auto;
+  max-width: min(72%, 640px); padding: 9px 16px; gap: 12px; border-radius: 12px 14px 11px 13px;
+}
+#app.table-live .table[data-p50-tier] .judgebox .face { width: 68px; height: 95px; }
+#app.table-live .table[data-p50-tier] .judgebox .result { font-size: 15px; line-height: 1.45; }
+
+#app.table-live .table[data-p50-tier] .center .playzone,
+#app.table-live .table[data-p50-tier] .center.has-played .playzone {
+  position: absolute; top: var(--p50-band-top); bottom: calc(var(--m3-bb) + var(--m3-bh) + 4px); height: auto;
+  left: calc(var(--p50-pile-inset) + var(--p50-pile-w) + 12px); right: calc(var(--p50-pile-inset) + var(--p50-pile-w) + 12px);
+  display: flex; align-items: center; justify-content: center; gap: var(--p50-play-gap);
+  max-width: none; margin: 0; padding: 0; transform: none;
+}
+#app.table-live .table[data-p50-tier] .center .playzone .pc {
+  flex-direction: row; align-items: center; justify-content: center; gap: var(--p50-play-label-gap); flex: 0 0 auto; min-width: 0; max-width: 100%;
+}
+#app.table-live .table[data-p50-tier] .center .playzone .pc .face,
+#app.table-live .table[data-p50-tier] .center .playzone .pc.respond .face {
+  display: block; flex: 0 0 auto; width: var(--p50-play-w); height: var(--p50-play-h); max-width: none;
+  object-fit: contain; border: 0; border-radius: 4px; filter: none; opacity: 1;
+  box-shadow: 0 18px 28px -18px rgba(17,42,54,.68), 0 6px 12px -7px rgba(17,42,54,.36), 0 0 0 1px rgba(255,252,243,.6);
+}
+#app.table-live .table[data-p50-tier]:has(.banner[data-lines]) .center .playzone .pc .face {
+  width: calc(var(--p50-play-w) - var(--p50-play-shrink-w)); height: calc(var(--p50-play-h) - var(--p50-play-shrink-h));
+}
+#app.table-live .table[data-p50-tier]:has(.banner[data-lines]:not([data-lines="2"])) .center .playzone .pc .face {
+  width: calc(var(--p50-play-w) - var(--p50-play-shrink-w) - var(--p50-play-shrink-w));
+  height: calc(var(--p50-play-h) - var(--p50-play-shrink-h) - var(--p50-play-shrink-h));
+}
+#app.table-live .table[data-p50-tier] .center .playzone .pc .dir {
+  flex: 0 1 auto; max-width: 132px; margin: 0; padding: 5px 11px 6px; border: 1px solid rgba(41,70,83,.26); border-radius: 9px 11px 8px 10px;
+  background: rgba(252,247,236,.95); color: #2c4f60; font-family: var(--font-sans); font-weight: 600; font-size: 13px; line-height: 1.45; letter-spacing: .02em;
+  white-space: normal; text-align: left; text-shadow: none; box-shadow: 0 5px 10px -8px rgba(22,47,58,.5), inset 0 1px 0 rgba(255,252,242,.9);
+}
+#app.table-live .table[data-p50-tier] .center .playzone .pc.respond .dir { color: #425e6b; background: rgba(250,245,233,.95); }
+
+/* 同一时刻两张（使用 + 响应）：fluid/dense 收小成列，牌面在上、纸签在下；narrow 在下方规则单独处理。 */
+#app.table-live .table[data-p50-tier="fluid"] .center .playzone.multi .pc,
+#app.table-live .table[data-p50-tier="dense"] .center .playzone.multi .pc { flex-direction: column; gap: 4px; }
+#app.table-live .table[data-p50-tier="fluid"] .center .playzone.multi .pc .face,
+#app.table-live .table[data-p50-tier="fluid"] .center .playzone.multi .pc.respond .face,
+#app.table-live .table[data-p50-tier="dense"] .center .playzone.multi .pc .face,
+#app.table-live .table[data-p50-tier="dense"] .center .playzone.multi .pc.respond .face {
+  width: var(--p50-play-multi-w); height: var(--p50-play-multi-h);
+}
+#app.table-live .table[data-p50-tier="fluid"] .center .playzone.multi .pc .dir {
+  max-width: 180px; padding: 1px 8px 2px; font-size: 12px; line-height: 1.4; text-align: center;
+}
+#app.table-live .table[data-p50-tier="dense"] .center .playzone.multi .pc { gap: 3px; }
+#app.table-live .table[data-p50-tier="dense"] .center .playzone.multi .pc .dir {
+  max-width: 110px; padding: 1px 6px 2px; font-size: 10.5px; line-height: 1.35; text-align: center;
+}
+
+/* ---------- 牌堆 / 弃牌：环内中央两侧，与同档武将等尺度（narrow 略小一档同量级）；原版牌背+纸签贴在背面下缘 ---------- */
+#app.table-live .table[data-p50-tier] .center .piles {
+  position: absolute; left: 0; right: 0; top: var(--p50-piles-top, var(--p50-band-top)); bottom: var(--p50-piles-bottom-offset);
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0;
+  padding: 0 var(--p50-pile-inset); margin: 0; color: #294656; pointer-events: none; transform: none;
+}
+#app.table-live .table[data-p50-tier] .center .piles .pile {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 0; flex: 0 0 auto;
+  color: #294656; text-align: center; text-shadow: none; pointer-events: none;
+}
+#app.table-live .table[data-p50-tier] .center .piles .pile .back {
+  position: relative; z-index: 1; display: block; box-sizing: border-box; flex: none;
+  width: var(--p50-pile-w); height: var(--p50-pile-h); margin: 0; border: 0; border-radius: 4px;
+  background: url("/assets/image/system/card-back.png") center / 100% 100% no-repeat;
+  box-shadow: 3px 3px 0 0 #2b2119, 6px 6px 0 0 #413225, 0 14px 20px -12px rgba(19,44,56,.62);
+}
+#app.table-live .table[data-p50-tier] .center .piles .pile-discard .back {
+  box-shadow: 2px 2px 0 0 #2b2119, 0 12px 18px -12px rgba(19,44,56,.58);
+}
+#app.table-live .table[data-p50-tier] .center .piles .pile .back::before,
+#app.table-live .table[data-p50-tier] .center .piles .pile .back::after { content: none; display: none; }
+#app.table-live .table[data-p50-tier] .center .piles .pile b {
+  position: absolute; z-index: 3; top: auto; bottom: 7px; left: 50%; transform: translateX(-50%); display: block; margin: 0; padding: 1px 9px 2px; border-radius: 999px;
+  border: 1px solid rgba(41,70,83,.36); background: rgba(253,248,236,.96); color: #23485a; font-family: var(--font-serif); font-weight: 700; font-size: 13.5px; line-height: 1.3; letter-spacing: .1em; text-indent: .1em;
+  white-space: nowrap; text-shadow: none; box-shadow: 0 2px 5px -3px rgba(19,44,56,.55), inset 0 1px 0 rgba(255,253,244,.9);
+}
+
+/* ---------- 手牌：安全内边距 + 收敛的上浮位移；选中/悬停/焦点环全部留在滚动盒内 ---------- */
+#app.table-live .table[data-p50-tier] .hand {
+  align-items: flex-end; gap: 5px; padding: var(--p50-safe-top, 18px) var(--p50-safe-x, 8px) var(--p50-safe-bottom, 4px);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: rgba(48,89,104,.4) transparent;
+}
+#app.table-live .table[data-p50-tier] .hand .c { padding: 2px 2px 0; }
+#app.table-live .table[data-p50-tier] .hand .c .suit-mark { height: 20px; gap: 2px; }
+#app.table-live .table[data-p50-tier] .hand .c .suit-mark .sm-sym { font-size: 12px; }
+#app.table-live .table[data-p50-tier] .hand .c .suit-mark .sm-name { display: inline; font-size: 10px; }
+#app.table-live .table[data-p50-tier] .hand .c .suit-mark .sm-rank { font-size: 11px; }
+#app.table-live .table[data-p50-tier] .hand .c.selectable:hover { transform: translateY(var(--p50-lift-hover, -4px)); z-index: 20; }
+#app.table-live .table[data-p50-tier] .hand .c.selected,
+#app.table-live .table[data-p50-tier] .hand .c.selected:hover { transform: translateY(var(--p50-lift-selected, -6px)); z-index: 21; }
+
+/* ---------- 对手名签/手牌数：统一为卡下一行姓名+身份+序号；手牌数纸签叠在卡右下角（不占位、不压徽章）；---- */
+#app.table-live .table[data-p50-tier] .tile-body { flex-direction: column; align-items: center; gap: 3px; }
+#app.table-live .table[data-p50-tier] .tile-meta {
+  flex-direction: row; flex-wrap: nowrap; align-items: center; justify-content: center; align-content: center; gap: 4px;
+  width: var(--p50-foe-w); max-width: var(--p50-foe-w); line-height: 1.25; color: var(--ink);
+}
+#app.table-live .table[data-p50-tier] .tile .nm { flex: 0 0 auto; flex-direction: row; align-items: center; justify-content: center; gap: 4px; }
+#app.table-live .table[data-p50-tier] .tile .nm-text { font-size: var(--p50-name-fs, 16px); line-height: 1.2; }
+#app.table-live .table[data-p50-tier] .tile .idbadge { margin-top: 0; height: 23px; padding: 0 6px; font-size: 11.5px; }
+#app.table-live .table[data-p50-tier] .tile .ord { order: 0; margin: 0; font-size: 11px; line-height: 1; }
+#app.table-live .table[data-p50-tier] .tile .handnum {
+  position: absolute; z-index: 7; left: auto; right: 6px; top: auto; bottom: 8px; display: flex; align-items: center; gap: 5px;
+  margin: 0; height: 24px; padding: 1px 8px 1px 5px; border-radius: 999px; border: 1px solid rgba(39,71,87,.34);
+  background: rgba(252,247,236,.95); color: #365563; font-size: 11px; font-weight: 500; letter-spacing: .02em; white-space: nowrap;
+  box-shadow: 0 3px 7px -4px rgba(19,44,56,.55), inset 0 1px 0 rgba(255,253,244,.92);
+}
+#app.table-live .table[data-p50-tier] .tile .hand-fan { width: 24px; height: 22px; }
+#app.table-live .table[data-p50-tier] .tile .hand-fan img { left: 3px; bottom: 0; }
+#app.table-live .table[data-p50-tier] .tile .hand-count-num { font-size: 13px; }
+#app.table-live .table[data-p50-tier] .tile .chainbadge,
+#app.table-live .table[data-p50-tier] .tile .buqu { bottom: 39px; }
+#app.table-live .table[data-p50-tier] .tile .art:has(.equips:not(:empty)) .chainbadge { bottom: auto; top: 34px; }
+#app.table-live .table[data-p50-tier] .tile .art:has(.equips:not(:empty)) .buqu { bottom: 82px; }
+/* 对手明置装备：fluid/full 桌面档以原版整牌小图（26px 宽）叠在卡左下、手牌数纸签上方；不占环周布局宽高。 */
+#app.table-live .table[data-p50-tier="fluid"] .tile .equips {
+  position: absolute; z-index: 7; left: 8px; bottom: 40px; display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: flex-start; gap: 3px;
+  width: auto; max-width: calc(var(--p50-foe-w) - 14px); margin: 0; padding: 0; pointer-events: auto;
+}
+#app.table-live .table[data-p50-tier="fluid"] .tile .equips::before,
+#app.table-live .table[data-p50-tier="fluid"] .tile .equips:empty::before,
+#app.table-live .table[data-p50-tier="fluid"] .tile .equips:empty::after { content: none; display: none; }
+#app.table-live .table[data-p50-tier="fluid"] .tile .equips img {
+  display: block; flex: none; width: 26px; height: auto; max-width: none; aspect-ratio: auto; border: 0; border-radius: 2px; filter: none; object-fit: contain;
+  outline: 1px solid rgba(255,246,226,.42); outline-offset: 1px; box-shadow: 0 4px 7px -4px rgba(12,24,28,.72);
+}
+
+/* ==========================================================================
+   fluid · CSS 舞台宽 ≥900（1600×812/900/1000、1920×975/1080、2560×1440、1366、1280）
+   ========================================================================== */
+#app.table-live .table[data-p50-tier="fluid"] .tile .judge {
+  top: -48px; height: 42px; width: var(--p50-foe-w); padding: 0 6px; gap: 4px; border-radius: 8px 10px 7px 9px;
+}
+#app.table-live .table[data-p50-tier="fluid"] .tile .judge::before { font-size: 11px; padding-right: 4px; height: 22px; }
+#app.table-live .table[data-p50-tier="fluid"] .tile .judge:empty::after { font-size: 10.5px; }
+#app.table-live .table[data-p50-tier="fluid"] .tile .judge .judge-tapped { width: 36px; height: 34px; }
+#app.table-live .table[data-p50-tier="fluid"] .tile .judge .judge-tapped > img { width: 24px; height: 34px; }
+#app.table-live .table[data-p50-tier="fluid"] .banner,
+#app.table-live .table[data-p50-tier="fluid"] .banner.direct {
+  top: auto; bottom: var(--m3-bb); left: 0; right: 0; margin: 0 auto; width: max-content; transform: none;
+  min-width: 0; max-width: min(760px, calc(100% - var(--p50-pile-inset) - var(--p50-pile-w) - var(--p50-pile-inset) - var(--p50-pile-w) - 12px));
+  padding: 1px 10px; font-size: 14px; line-height: 1.5; letter-spacing: .045em; white-space: normal;
+}
+#app.table-live .table[data-p50-tier="fluid"] .banner .timer { margin-left: 9px; font-size: 12.5px; }
+
+#app.table-live .table[data-p50-tier="fluid"] .selfbar { height: var(--p50-selfbar-h); }
+#app.table-live .table[data-p50-tier="fluid"] .selfbar .gcard { left: 18px; top: auto; bottom: 5px; width: var(--p50-self-w, var(--p50-fig-w)); }
+#app.table-live .table[data-p50-tier="fluid"] .skilldock {
+  left: calc(18px + var(--p50-self-w, var(--p50-fig-w)) + 18px); top: auto; bottom: 10px; width: 66px; height: auto;
+  flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 5px; padding: 0;
+}
+#app.table-live .table[data-p50-tier="fluid"] .skillbtn.r4skill {
+  width: 100%; height: auto; min-height: 54px; padding: 7px 3px 17px; border-radius: 11px 13px 10px 12px; font-size: 18px; white-space: normal;
+}
+#app.table-live .table[data-p50-tier="fluid"] .platter {
+  right: 10px; top: auto; bottom: 10px; width: 112px; height: auto; flex-direction: column; align-items: center; gap: 5px;
+}
+#app.table-live .table[data-p50-tier="fluid"] .pb { width: 110px; height: 38px; padding: 0 8px 1px; font-size: 16px; }
+#app.table-live .table[data-p50-tier="fluid"] .handcol {
+  left: calc(18px + var(--p50-self-w, var(--p50-fig-w)) + 18px + 66px + 12px); right: 132px; top: 0; bottom: 7px; height: auto;
+  display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0;
+}
+#app.table-live .table[data-p50-tier="fluid"] .handhdr { flex: 0 0 auto; display: flex; align-items: center; gap: 9px; min-height: 22px; height: 22px; margin: 0 0 4px 2px; }
+#app.table-live .table[data-p50-tier="fluid"] .handhdr .t { font-family: var(--font-serif); font-weight: 700; font-size: 13px; letter-spacing: .1em; color: #2e4d60; }
+
+/* ==========================================================================
+   dense · CSS 舞台宽 620–899（1024×640/768）
+   ========================================================================== */
+#app.table-live .table[data-p50-tier="dense"] { --p50-play-gap: 18px; --p50-play-label-gap: 8px; }
+#app.table-live .table[data-p50-tier="dense"] .tile-meta { height: 20px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .nm-text { font-size: var(--p50-name-fs, 16px); }
+#app.table-live .table[data-p50-tier="dense"] .tile .idbadge { height: 20px; padding: 0 5px; font-size: 10.5px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .ord { font-size: 10px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .equips { display: none; }
+#app.table-live .table[data-p50-tier="dense"] .tile .handnum { bottom: 8px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .judge { top: -40px; height: 36px; width: max(var(--p50-foe-w), 100px); padding: 0 5px; gap: 3px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .judge::before { font-size: 10.5px; padding-right: 3px; height: 20px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .judge:empty::after { font-size: 10px; letter-spacing: .02em; }
+#app.table-live .table[data-p50-tier="dense"] .tile .judge .judge-tapped { width: 34px; height: 30px; }
+#app.table-live .table[data-p50-tier="dense"] .tile .judge .judge-tapped > img { width: 22px; height: 30px; }
+
+#app.table-live .table[data-p50-tier="dense"] .selfbar { height: var(--p50-selfbar-h); }
+#app.table-live .table[data-p50-tier="dense"] .selfbar .gcard { left: 12px; top: auto; bottom: 4px; width: var(--p50-self-w, var(--p50-fig-w)); }
+#app.table-live .table[data-p50-tier="dense"] .skilldock {
+  left: calc(12px + var(--p50-self-w, var(--p50-fig-w)) + 12px); top: auto; bottom: 8px; width: 56px; height: auto;
+  flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 0;
+}
+#app.table-live .table[data-p50-tier="dense"] .skillbtn.r4skill {
+  width: 100%; height: 43px; min-height: 0; padding: 4px 2px 13px; border-radius: 10px 12px 9px 11px; font-size: 14px; white-space: normal;
+}
+#app.table-live .table[data-p50-tier="dense"] .platter { right: 8px; top: auto; bottom: 8px; width: 88px; height: auto; flex-direction: column; align-items: center; gap: 4px; }
+#app.table-live .table[data-p50-tier="dense"] .pb { width: 86px; height: 34px; padding: 0 6px 1px; font-size: 14px; }
+#app.table-live .table[data-p50-tier="dense"] .handcol { left: calc(12px + var(--p50-self-w, var(--p50-fig-w)) + 12px + 56px + 10px); right: 100px; top: 0; bottom: 6px; height: auto; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; }
+#app.table-live .table[data-p50-tier="dense"] .handhdr { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 20px; height: 20px; margin: 0 0 2px 2px; }
+#app.table-live .table[data-p50-tier="dense"] .handhdr .t { font-family: var(--font-serif); font-weight: 700; font-size: 12.5px; letter-spacing: .06em; color: #2e4d60; }
+#app.table-live .table[data-p50-tier="dense"] .hand { gap: 3px; }
+#app.table-live .table[data-p50-tier="dense"] .hand .c .suit-mark .sm-sym { font-size: 11px; }
+#app.table-live .table[data-p50-tier="dense"] .hand .c .suit-mark .sm-name { display: inline; font-size: 10px; }
+#app.table-live .table[data-p50-tier="dense"] .hand .c .suit-mark .sm-rank { font-size: 11px; }
+#app.table-live .table[data-p50-tier="dense"] .banner,
+#app.table-live .table[data-p50-tier="dense"] .banner.direct {
+  top: auto; bottom: var(--m3-bb); left: 0; right: 0; margin: 0 auto; width: max-content; transform: none;
+  min-width: 0; max-width: calc(100% - var(--p50-pile-inset) - var(--p50-pile-w) - var(--p50-pile-inset) - var(--p50-pile-w) - 12px);
+  padding: 1px 9px; font-size: 12px; line-height: 1.5; letter-spacing: .035em; white-space: normal;
+}
+#app.table-live .table[data-p50-tier="dense"] .banner .timer { margin-left: 8px; font-size: 11.5px; }
+#app.table-live .table[data-p50-tier="dense"] .center .playzone .pc .dir { max-width: 98px; padding: 3px 8px 4px; font-size: 11.5px; }
+#app.table-live .table[data-p50-tier="dense"] .center .stage-title { font-size: clamp(26px, 3.4vw, 36px); }
+
+/* ==========================================================================
+   narrow · CSS 舞台宽 <620（800×600）
+   ========================================================================== */
+#app.table-live .table[data-p50-tier="narrow"] {
+  --p50-play-gap: 10px; --p50-play-label-gap: 6px;
+}
+#app.table-live .table[data-p50-tier="narrow"] .tile-meta { height: 20px; gap: 3px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .nm-text { font-size: var(--p50-name-fs, 16px); }
+#app.table-live .table[data-p50-tier="narrow"] .tile .idbadge { height: 20px; padding: 0 5px; font-size: 10.5px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .ord { font-size: 10px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .equips { display: none; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .handnum { bottom: 8px; right: 5px; padding: 1px 6px 1px 4px; gap: 4px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .judge { top: -40px; height: 36px; width: max(var(--p50-foe-w), 100px); padding: 0 5px; gap: 3px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .judge::before { font-size: 10.5px; padding-right: 3px; height: 20px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .judge:empty::after { font-size: 10px; letter-spacing: .02em; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .judge .judge-tapped { width: 34px; height: 30px; }
+#app.table-live .table[data-p50-tier="narrow"] .tile .judge .judge-tapped > img { width: 22px; height: 30px; }
+/* 6–8 人紧凑对手（96px）：姓名/身份徽章/序号同排收一号，仍可读可点；自己保持 118。 */
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .tile-meta { gap: 2px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .nm { gap: 2px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .nm-text { font-size: 12.5px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .idbadge { height: 18px; padding: 0 2px; font-size: 9px; gap: 0; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .ord { display: none; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .handnum { bottom: 7px; right: 4px; height: 21px; padding: 0 5px 0 3px; gap: 3px; font-size: 10px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .hand-count-num { font-size: 11.5px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .hand-fan { width: 21px; height: 19px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .judge { top: -38px; height: 34px; width: var(--p50-foe-w); padding: 0 4px; gap: 2px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .judge::before { font-size: 9.5px; padding-right: 2px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .judge:empty::after { font-size: 9px; letter-spacing: 0; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .judge .judge-tapped { width: 26px; height: 26px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"] .judge .judge-tapped > img { width: 18px; height: 26px; }
+/* 紧凑两排：第二排外侧低位席的判定纸带移到本卡下方（tile 名签之下、信息条上方），不再向上伸进同列顶排座位；顶排仍在上方。 */
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"][data-ring-slot="side-low"] .judge {
+  top: 100%; margin-top: 2px; height: 21px; width: var(--p50-foe-w); padding: 0 4px; gap: 2px; border-radius: 6px 7px 6px 8px;
+}
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"][data-ring-slot="side-low"] .judge::before { font-size: 8.5px; padding-right: 2px; height: 14px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"][data-ring-slot="side-low"] .judge:empty::after { font-size: 8.5px; letter-spacing: 0; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"][data-ring-slot="side-low"] .judge .judge-tapped { width: 22px; height: 16px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"][data-ring-slot="side-low"] .judge .judge-tapped > img { width: 15px; height: 19px; }
+#app.table-live .table:is([data-p50-tier="dense"], [data-p50-tier="narrow"]) .tile[data-ring-compact="true"][data-ring-slot="side-low"] .judge > img { width: auto; height: 16px; }
+
+#app.table-live .table[data-p50-tier="narrow"] .selfbar { height: var(--p50-selfbar-h); }
+#app.table-live .table[data-p50-tier="narrow"] .selfbar .gcard { left: 8px; top: auto; bottom: 4px; width: var(--p50-self-w, var(--p50-fig-w)); }
+#app.table-live .table[data-p50-tier="narrow"] .skilldock {
+  left: calc(8px + var(--p50-self-w, var(--p50-fig-w)) + 6px); top: 3px; bottom: auto; width: auto; height: 32px;
+  flex-direction: row; align-items: center; justify-content: flex-start; gap: 5px; padding: 0;
+}
+#app.table-live .table[data-p50-tier="narrow"] .skillbtn.r4skill {
+  width: auto; height: 32px; min-height: 0; padding: 0 11px 1px; border-radius: 9px 10px 8px 10px; font-size: 14px; white-space: nowrap;
+}
+#app.table-live .table[data-p50-tier="narrow"] .platter { right: 6px; top: 3px; bottom: auto; width: auto; height: 32px; flex-direction: row; align-items: center; gap: 5px; }
+#app.table-live .table[data-p50-tier="narrow"] .pb { width: 80px; height: 32px; padding: 0 4px 1px; font-size: 13.5px; }
+#app.table-live .table[data-p50-tier="narrow"] .handcol { left: calc(8px + var(--p50-self-w, var(--p50-fig-w)) + 6px); right: 6px; top: 0; bottom: 5px; height: auto; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; }
+#app.table-live .table[data-p50-tier="narrow"] .handhdr { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; min-height: 16px; height: 16px; margin: 0 0 1px 2px; }
+#app.table-live .table[data-p50-tier="narrow"] .handhdr .t { font-family: var(--font-serif); font-weight: 700; font-size: 11.5px; letter-spacing: .05em; color: #2e4d60; }
+#app.table-live .table[data-p50-tier="narrow"] .hand { gap: 2px; }
+#app.table-live .table[data-p50-tier="narrow"] .hand .c .suit-mark { height: 18px; gap: 2px; }
+#app.table-live .table[data-p50-tier="narrow"] .hand .c .suit-mark .sm-sym { font-size: 11px; }
+#app.table-live .table[data-p50-tier="narrow"] .hand .c .suit-mark .sm-name { display: inline; font-size: 9.5px; }
+#app.table-live .table[data-p50-tier="narrow"] .hand .c .suit-mark .sm-rank { font-size: 11px; }
+#app.table-live .table[data-p50-tier="narrow"] .center .piles { align-items: flex-start; }
+#app.table-live .table[data-p50-tier="narrow"] .banner,
+#app.table-live .table[data-p50-tier="narrow"] .banner.direct {
+  top: auto; bottom: var(--m3-bb); left: 0; right: 0; margin: 0 auto; width: max-content; transform: none;
+  min-width: 0; max-width: max(0px, calc(100% - var(--p50-play-multi-inset) - var(--p50-play-multi-inset) - 8px));
+  padding: 1px 7px; font-size: 11px; line-height: 1.5; letter-spacing: .02em; white-space: normal;
+}
+#app.table-live .table[data-p50-tier="narrow"] .banner .timer { margin-left: 6px; font-size: 10.5px; }
+#app.table-live .table[data-p50-tier="narrow"] .center .stage-title { font-size: clamp(22px, 3.2vw, 26px); letter-spacing: .06em; text-indent: .06em; }
+#app.table-live .table[data-p50-tier="narrow"] .judgebox { padding: 5px 9px; gap: 7px; max-width: 92%; }
+#app.table-live .table[data-p50-tier="narrow"] .judgebox .face { width: 46px; height: 64px; }
+#app.table-live .table[data-p50-tier="narrow"] .judgebox .result { font-size: 11.5px; line-height: 1.45; }
+
+/* narrow 出牌展示：牌面在上、纸签在下居中（单张在环心留白内；双张在两侧外席之间横排两列）。 */
+#app.table-live .table[data-p50-tier="narrow"] .center .playzone .pc { flex-direction: column; gap: 2px; }
+#app.table-live .table[data-p50-tier="narrow"] .center .playzone .pc .dir {
+  max-width: 110px; padding: 1px 6px 2px; border-radius: 7px 8px 6px 8px; font-size: 10px; line-height: 1.3; text-align: center;
+}
+#app.table-live .table[data-p50-tier="narrow"] .center .playzone.multi {
+  top: var(--p50-play-multi-top); left: var(--p50-play-multi-inset); right: var(--p50-play-multi-inset); gap: var(--p50-play-gap);
+}
+#app.table-live .table[data-p50-tier="narrow"] .center .playzone.multi .pc { flex-direction: row; align-items: center; gap: var(--p50-play-label-gap); }
+#app.table-live .table[data-p50-tier="narrow"] .center .playzone.multi .pc .dir { max-width: 78px; text-align: left; }
+@media (max-width: 1400px) {
+  #app.table-live .table::before, #app.table-live .table::after { display: none; }
+}
