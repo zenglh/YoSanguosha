@@ -118,7 +118,23 @@ describe('web protocol fixtures v3 · 冻结形状消费（真实 parseServerMes
         // phase49 M3 §3.3.1：普通出牌用直选轻提示替代长 askText
         expect(vm.table.banner, name).toMatchObject({ variant: 'direct' });
         expect(vm.table.banner?.text, name).toBe(active.prompt.activeSkills.length > 0 ? '出牌阶段 · 请选一张牌或发动技能' : '出牌阶段 · 请选一张牌');
+        expect(vm.table.decisionDock, name).toBeUndefined();
+      } else if (active.prompt.kind === 'invoke-skill') {
+        // phase52：两份真实 invoke-skill fixture 都是短是否问句 → 进入右下决策签；中央提示条不再重复显示。
+        expect(vm.table.banner, name).toBeUndefined();
+        expect(vm.table.decisionDock, name).toEqual({
+          variant: 'short',
+          requestId: parsed.value.requestId,
+          skill: active.prompt.skill,
+          lead: '是否发动技能',
+          skillName: `【${active.prompt.skill === 'bazhen' ? '八阵' : active.prompt.skill}】`,
+          text: active.prompt.view.banner.text,
+          timerLabel: '剩余 30 秒',
+          timerMode: 'finite',
+          countdownMs: 30000,
+        });
       } else {
+        expect(vm.table.decisionDock, name).toBeUndefined();
         expect(vm.table.banner?.text, name).toBe(active.prompt.view.banner.text);
       }
       expect(vm.table.submitting).toBe(false);

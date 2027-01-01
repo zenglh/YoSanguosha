@@ -75,6 +75,13 @@ export interface TableStageLayout {
   readonly handSafeBottom: number;
   readonly handLiftHover: number;
   readonly handLiftSelected: number;
+  /**
+   * phase52：右下技能决策签底边距舞台底 CSS px（写入 --p52-dock-bottom）。
+   * fluid/dense 锚在手牌滚动盒上缘之上 4px（不压任何手牌/选中上浮）。
+   * narrow 的确认/取消横排在自栏顶行（无竖向空间放两行签），改为单行横签放在牌堆底与信息条顶之间的净空带：
+   * 签底 = 信息条顶上方 3px（距舞台底 selfbarH + infoH + 2）。
+   */
+  readonly dockBottomOffset: number;
   /** 环周座位（按 orderFrom 对手顺序 index 0..N-1，顺时针从自己左下起绕行）。 */
   readonly ring: readonly RingSlot[];
 }
@@ -214,6 +221,7 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
       pileW, pileH, pileInset, pileX, handW, selfbarH, infoH, bandTop, bandBottomOffset,
       bannerBottomOffset, bannerSingleH, bannerExtraLineH, pilesTop, pilesBottomOffset,
       handSafeTop: 18, handSafeX: 8, handSafeBottom: 4, handLiftHover: -4, handLiftSelected: -6, ring,
+      dockBottomOffset: round1(7 + handH + 4),
     };
   }
 
@@ -299,6 +307,7 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
       pileW, pileH, pileInset: inset, pileX, handW, selfbarH, infoH, bandTop, bandBottomOffset,
       bannerBottomOffset, bannerSingleH, bannerExtraLineH, pilesTop, pilesBottomOffset,
       handSafeTop: 16, handSafeX: 8, handSafeBottom: 2, handLiftHover: -4, handLiftSelected: -6, ring,
+      dockBottomOffset: round1(6 + handH + 4),
     };
   }
 
@@ -381,6 +390,7 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
     pileW, pileH, pileInset, pileX, handW, selfbarH, infoH, bandTop, bandBottomOffset,
     bannerBottomOffset, bannerSingleH, bannerExtraLineH, pilesTop, pilesBottomOffset,
     handSafeTop: 16, handSafeX: 6, handSafeBottom: 2, handLiftHover: -4, handLiftSelected: -6, ring,
+    dockBottomOffset: round1(selfbarH + infoH + 2),
   };
 }
 

@@ -263,7 +263,7 @@ export function startRemoteApp(options: RemoteAppOptions = {}): RemoteAppHandle 
     if (destroyed) return;
     // 只刷计时显示节点（banner / 全屏面板 / 观星 timer），不整套 sync、不重建候选、到 0 不发送
     const vm = buildViewModel(state, controller.getState(), now());
-    table.syncTimer(vm.table.banner, vm.pick);
+    table.syncTimer(vm.table.banner, vm.pick, vm.table.decisionDock);
     gx.updateTimer(vm.guanxing?.timer);
   });
 

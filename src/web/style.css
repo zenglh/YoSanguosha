@@ -2019,3 +2019,116 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
   #app.table-live .skillbtn.r4skill { transition: none !important; }
   #app.table-live .skillbtn.r4skill:hover:not(.is-disabled):not(.pressed) { transform: none; }
 }
+
+/* ==========================================================================
+   phase52 · 技能发动提示决策签（#skillDecisionDock）：短句紧凑右下签 + 长说明响应式纸签
+   owner 2027-01-01 真机反馈：伤害后【刚烈】等短「是否发动技能」询问只有中央牌下一行很小很淡的裸字，
+   与牌面纹理混色。批准方向：短是否技能发动询问移到右下确认区正上方，和确认/取消同一视觉组。
+   - 挂载在 .selfbar 内；底边 --p52-dock-bottom 由 layoutTableStage.dockBottomOffset 单源写入
+     （fluid/dense 锚在手牌滚动盒上缘之上 4px，不压手牌/选中上浮/座位/牌堆；narrow 另让出手牌标题行）。
+   - 不透明暖纸 + 细墨线边 + 淡暖洗；引导句墨蓝，仅技能名用深朱砂重色，时限为独立中性小纸签。
+   - 纯展示 pointer-events:none：不拦确认/取消/手牌点击，不抢焦点；无询问 hidden 不留空框。
+   - 短问句走紧凑右下签；其余 invoke-skill 走文末长说明变体（P52-01）；非 invoke-skill 询问仍走原 .banner 位置/样式。
+   ========================================================================== */
+#app.table-live .decision-dock {
+  position:absolute; z-index:14; right:10px; bottom:var(--p52-dock-bottom, 184px);
+  box-sizing:border-box; display:flex; flex-direction:column; align-items:stretch; gap:0;
+  width:max-content; max-width:min(300px, calc(100% - 20px)); margin:0; padding:4px 14px 5px;
+  text-align:left; color:var(--ink); font-family:var(--font-sans); font-weight:400; pointer-events:none;
+  border:1px solid rgba(31,58,74,.58); border-radius:9px 11px 8px 11px;
+  background:
+    radial-gradient(ellipse 62% 84% at 100% 0%, rgba(232,149,107,.11) 0%, rgba(232,149,107,0) 62%),
+    linear-gradient(165deg, #fefbf3 0%, #faf5e8 58%, #f6eedc 100%);
+  box-shadow:0 10px 18px -12px rgba(16,43,55,.52), 0 3px 6px -4px rgba(16,43,55,.22), inset 0 1px 0 rgba(255,253,244,.95);
+  text-shadow:none; opacity:1;
+}
+#app.table-live .decision-dock[hidden] { display:none; }
+#app.table-live .decision-dock::before { content:""; position:absolute; inset:3px; border:1px solid rgba(47,108,114,.16); border-radius:6px 8px 6px 8px; pointer-events:none; }
+#app.table-live .decision-dock .dd-lead {
+  margin:0; padding:0; font-family:var(--font-sans); font-size:15px; font-weight:600; line-height:1.15;
+  letter-spacing:.08em; color:#243f4f; white-space:nowrap; text-align:left;
+}
+#app.table-live .decision-dock .dd-row { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; margin:0; padding:0; }
+#app.table-live .decision-dock .dd-skill {
+  flex:0 1 auto; min-width:0; margin:0; padding:0; font-family:var(--font-serif); font-size:28px; font-weight:900;
+  line-height:1.05; letter-spacing:.02em; color:#8d3122; white-space:normal; overflow-wrap:anywhere; overflow:visible;
+  text-overflow:clip; text-shadow:0 1px 0 rgba(255,250,238,.7); text-align:left;
+}
+#app.table-live .decision-dock .dd-timer {
+  flex:none; display:inline-flex; align-items:center; justify-content:center; margin:0; padding:1px 6px 2px;
+  border:1px solid rgba(47,90,106,.34); border-radius:999px; background:rgba(47,108,114,.08); color:#3d5b68;
+  font-family:var(--font-sans); font-size:13px; font-weight:600; line-height:1.25; letter-spacing:.02em;
+  font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+#app.table-live .decision-dock .dd-timer[data-timer="finite"] { color:#8a3a28; border-color:rgba(156,48,42,.42); background:rgba(185,71,45,.07); }
+#app.table-live .decision-dock .dd-timer[data-timer="unlimited"] { color:#3d5b68; border-color:rgba(47,90,106,.34); background:rgba(47,108,114,.08); }
+#app.table-live .decision-dock .dd-timer[hidden] { display:none; }
+/* 大桌面（owner 1600×812 及更高更宽）技能名调到 30px；矮一些的 fluid 保持 28px 以让出牌桌通道。 */
+@media (min-width:1500px) and (min-height:780px) {
+  #app.table-live .table[data-p50-tier="fluid"] .decision-dock .dd-skill { font-size:30px; }
+}
+/* dense（1024×640 等）：引导句 14px、技能名 24px（不低于窄屏下限），更紧凑内边距；右缘与 .platter 同 8px。 */
+#app.table-live .table[data-p50-tier="dense"] .decision-dock { right:8px; max-width:min(240px, calc(100% - 16px)); padding:4px 12px 5px; }
+#app.table-live .table[data-p50-tier="dense"] .decision-dock .dd-lead { font-size:14px; line-height:1.2; letter-spacing:.06em; }
+#app.table-live .table[data-p50-tier="dense"] .decision-dock .dd-row { gap:7px; }
+#app.table-live .table[data-p50-tier="dense"] .decision-dock .dd-skill { font-size:24px; line-height:1.05; letter-spacing:.015em; }
+/* narrow（800×600）：确认/取消横排在自栏顶行且紧贴手牌安全区，右下没有竖向空间容两行签。
+   最小可见适配：同 24px 技能名 / 14px 引导句 / 13px 时限，但改为单行横签（高约 28px），
+   放在牌堆底与信息条顶之间的净空带、偏右但不压右侧外低席（右缘 450 < 456 席左缘）：
+   fluid/dense 的两行样式与其它布局不变。 */
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock { right:130px; flex-direction:row; align-items:center; gap:7px; width:max-content; max-width:min(322px, calc(100% - 138px)); padding:1px 9px; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock .dd-lead { font-size:14px; line-height:1.15; letter-spacing:.03em; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock .dd-row { flex:0 1 auto; gap:7px; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock .dd-skill { font-size:24px; line-height:1; letter-spacing:0; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock .dd-timer { padding:1px 5px 2px; }
+
+/* ==========================================================================
+   phase52 P52-01 · 长说明变体（全部 invoke-skill 均由决策签接管）
+   短句仍走上方紧凑签（外观/位置逐值不变）。其余带规则/成本/括号提示的技能发动询问使用本变体：
+   - 标题区小引导句 + 同款大号 serif 深朱砂技能名（30/28/24px）与独立时限小签；正文 .dd-body 逐字显示
+     prompt.view.banner.text 全文（墨蓝高对比 16px/1.65 fluid；dense/narrow 15px/1.6；不截断/不省略/不滚动）。
+   - fluid/dense：同纸签居中放在中央舞台两牌堆之间的下方净空列（left/right = pileX+pileW+12/8px，底同短签），
+     面板在自栏内 z14 不透明纸底；激活长变体时暂时让出中央出牌/题字/判定（display:none），关闭即恢复，
+     牌堆、环座、手牌、技能钮、信息条、确认/取消、日志全部原位可见可点。
+   - narrow：右下/四角无足够净空，使用同体系全不透明居中纸面板（左右124px，落在两侧外低席之间，底在信息条顶上方），
+     顶行=引导句+技能名+时限小签，正文整段换行；激活时中央出牌/题字/判定与两堆装饰牌背暂时让出（display:none），
+     环座、信息条、手牌、技能钮、确认/取消、日志仍原位可见可点；关闭即恢复。任何档均无旧中央透明小字。
+   ========================================================================== */
+#app.table-live .decision-dock .dd-body[hidden] { display:none; }
+#app.table-live .decision-dock[data-variant="long"] { display:flex; flex-direction:column; align-items:stretch; gap:0; }
+#app.table-live .table[data-p50-tier="fluid"] .decision-dock[data-variant="long"],
+#app.table-live .table[data-p50-tier="dense"] .decision-dock[data-variant="long"] {
+  left:calc(var(--p50-pile-x, var(--p50-pile-inset)) + var(--p50-pile-w) + 12px);
+  right:calc(var(--p50-pile-x, var(--p50-pile-inset)) + var(--p50-pile-w) + 12px);
+  width:auto; max-width:none; padding:7px 16px 9px;
+}
+#app.table-live .table[data-p50-tier="dense"] .decision-dock[data-variant="long"] {
+  left:calc(var(--p50-pile-x, var(--p50-pile-inset)) + var(--p50-pile-w) + 8px);
+  right:calc(var(--p50-pile-x, var(--p50-pile-inset)) + var(--p50-pile-w) + 8px);
+  padding:7px 12px 9px;
+}
+#app.table-live .decision-dock[data-variant="long"] .dd-body {
+  display:block; box-sizing:border-box; margin:6px 0 0; padding:6px 0 0; border-top:1px solid rgba(31,58,74,.18);
+  font-family:var(--font-sans); font-size:16px; font-weight:500; line-height:1.65; letter-spacing:.01em;
+  color:#1b3645; white-space:normal; overflow-wrap:anywhere; word-break:normal; text-align:left; text-shadow:none;
+}
+#app.table-live .table[data-p50-tier="dense"] .decision-dock[data-variant="long"] .dd-body { font-size:15px; line-height:1.6; letter-spacing:.005em; }
+/* 长说明激活时中央非交互展示让位给不透明纸面板（不重建 DOM；属性移除即恢复原状）。 */
+#app.table-live .table[data-p50-tier][data-decision-variant="long"] .center .playzone,
+#app.table-live .table[data-p50-tier][data-decision-variant="long"] .center .stage-title,
+#app.table-live .table[data-p50-tier][data-decision-variant="long"] .center .subtitle,
+#app.table-live .table[data-p50-tier][data-decision-variant="long"] .center .judgebox { display:none; }
+/* narrow 长变体：横签体系的全不透明居中纸面板；左右落在两外低席之间（x124..456），底在信息条顶上方4px。 */
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock[data-variant="long"] {
+  left:124px; right:124px; bottom:calc(var(--p52-dock-bottom, 220px) + 1px);
+  width:auto; max-width:none; padding:6px 7px 8px;
+  flex-direction:row; flex-wrap:wrap; align-items:center; column-gap:6px; row-gap:3px;
+}
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock[data-variant="long"] .dd-lead { flex:none; font-size:14px; line-height:1.15; letter-spacing:.03em; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock[data-variant="long"] .dd-row { flex:0 1 auto; gap:7px; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock[data-variant="long"] .dd-skill { font-size:24px; line-height:1.05; letter-spacing:0; }
+#app.table-live .table[data-p50-tier="narrow"] .decision-dock[data-variant="long"] .dd-body {
+  flex:1 0 100%; margin:0; padding:3px 0 0; border-top:1px solid rgba(31,58,74,.18);
+  font-size:15px; line-height:1.55; letter-spacing:.005em; color:#1b3645;
+}
+#app.table-live .table[data-p50-tier="narrow"][data-decision-variant="long"] .center .piles { display:none; }

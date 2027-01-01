@@ -9,6 +9,7 @@ import type {
 } from '../../protocol';
 import { cardLabel, cardName, kingdomLabel, revealGeneralSub, roleLabel } from '../../shared/names';
 import { LOCAL_MARK_NOTE, localMarkLabel, selfGeneralSelected, type IdentityMarks, type LocalRoleMark } from './identity';
+import { buildSkillDecisionDock, type SkillDecisionDockView } from './decision-dock';
 import { buildGraceView, type GraceView } from './grace';
 import { generalCandidateTooltip, generalEntry } from './info';
 import type { TooltipModel } from './info';
@@ -122,6 +123,8 @@ export interface TableView {
   readonly phaseTitle?: string;
   readonly subtitle?: string;
   readonly banner?: BannerView;
+  /** phase52：短技能发动询问进入右下决策签；此时 banner 缺省（同一询问不在中央重复显示）。 */
+  readonly decisionDock?: SkillDecisionDockView;
   readonly turnSeat?: number;
   readonly arrows: readonly ArrowView[];
   readonly effect?: EffectView;
@@ -689,6 +692,8 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
     : [];
 
   const timerProps = timerPropsFor(display);
+  // phase52：短技能发动询问改挂右下决策签；其余询问（含长段技能说明/选牌/出牌/五谷等）保持中央提示条原样。
+  const decisionDock = request && active ? buildSkillDecisionDock(request, display, active.requestId) : undefined;
   let banner: BannerView | undefined;
   if (request) {
     if (mode && viewText) banner = { text: viewText, tone: 'act', ...timerProps };
@@ -697,7 +702,7 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
       banner = hint !== undefined
         ? { text: hint, tone: 'act', variant: 'direct', ...timerProps }
         : { text: request.view.banner.text, tone: request.view.banner.tone, ...timerProps };
-    } else banner = { text: request.view.banner.text, tone: request.view.banner.tone, ...timerProps };
+    } else if (!decisionDock) banner = { text: request.view.banner.text, tone: request.view.banner.tone, ...timerProps };
   }
 
   const rawSkillButtons = self ? buildSkillButtons(self, request, candidates, mode?.skill) : [];
@@ -718,6 +723,7 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
     ...(self && PHASE_TITLES[self.phase] ? { phaseTitle: PHASE_TITLES[self.phase] } : {}),
     ...(playback.subtitle ? { subtitle: playback.subtitle } : {}),
     ...(banner ? { banner } : {}),
+    ...(decisionDock ? { decisionDock } : {}),
     ...(playback.turnSeat !== undefined ? { turnSeat: playback.turnSeat } : {}),
     arrows: playback.arrows,
     ...(playback.effect ? { effect: playback.effect } : {}),

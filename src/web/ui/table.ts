@@ -16,6 +16,7 @@ import type { TableStageLayout } from '../client/table-layout';
 import { CARD_BACK_SRC, CARD_FACE_SRC, EQUIP_FALLBACK_SRC, GENERAL_ART_SRC, cardFaceSrc, equipFaceSrc } from './card-art';
 import type { Pace } from '../client/pace';
 import type { BannerView, ChooserIdentityModel, ChooserModel, RevealModel, TableView } from '../client/view-model';
+import type { SkillDecisionDockView } from '../client/decision-dock';
 import type { CentralPickModel } from '../client/pick';
 import { CentralPick } from './central-pick';
 
@@ -96,6 +97,14 @@ export class Table {
   private bannerText!: HTMLElement;
   private bannerTimer!: HTMLElement;
   private bannerBar!: HTMLElement;
+  /** phase52：技能决策签（全部 invoke-skill：短句紧凑签 / 长说明响应式纸签；纯展示、不抢焦点、不拦点击） */
+  private decisionDock!: HTMLElement;
+  private dockLead!: HTMLElement;
+  private dockSkill!: HTMLElement;
+  private dockBody!: HTMLElement;
+  private dockTimer!: HTMLElement;
+  /** 决策签当前展示的 variant|requestId|引导句|技能名|权威全文；变了才改文字，计时 tick 只刷时限小签 */
+  private dockKey = '';
   private arrowLayer!: SVGSVGElement;
   /** 上次渲染用的出牌序号：变了才重建牌节点（无关通知不该让动画重播） */
   private playedSeq = -1;
@@ -183,6 +192,7 @@ export class Table {
     this.stage.parentElement?.classList.add('table-live');
     this.playedSeq = -1;
     this.bannerKey = '';
+    this.dockKey = '';
     this.knownSeqs = new Set();
     stage.classList.remove('revealing');
     stage.textContent = '';
@@ -243,9 +253,10 @@ export class Table {
     this.hand = el('div', 'hand');
     handcol.append(this.handHeader, this.hand);
     const platter = this.buildPlatter();
+    this.buildDecisionDock();
     this.phaseIcon = document.createElement('img');
     this.phaseIcon.className = 'phase';
-    selfbar.append(this.selfCard, this.skillDock, handcol, platter, this.phaseIcon);
+    selfbar.append(this.selfCard, this.skillDock, handcol, platter, this.decisionDock, this.phaseIcon);
     table.append(this.infobar, selfbar);
 
     stage.append(table);
@@ -396,6 +407,7 @@ export class Table {
     px('--p50-safe-top', layout.handSafeTop);
     px('--p50-safe-x', layout.handSafeX);
     px('--p50-safe-bottom', layout.handSafeBottom);
+    px('--p52-dock-bottom', layout.dockBottomOffset);
     px('--p50-lift-hover', layout.handLiftHover);
     px('--p50-lift-selected', layout.handLiftSelected);
     px('--hand-card-w', layout.handW);
@@ -448,6 +460,8 @@ export class Table {
     this.lineupSignature = '';
     this.playedSeq = -1;
     this.bannerKey = '';
+    this.hideDecisionDock();
+    this.dockKey = '';
     this.knownSeqs = new Set();
     this.pointerLatch.clear();
     stage.classList.remove('revealing');
@@ -743,6 +757,7 @@ export class Table {
     this.syncCenter(view);
     this.syncCentralPick(pick);
     this.syncBanner(view.banner);
+    this.syncDecisionDock(view.decisionDock);
     this.syncEffect(view);
     this.drawArrows(view);
   }
@@ -751,9 +766,10 @@ export class Table {
    * phase44：只刷新倒计时显示（底部提示条 + 选择面板内的时限文案），不做整帧重绘。
    * 由 main 的 UI 倒计时 ticker 调用；不重建手牌/选将候选，避免打断焦点、悬停与选择状态。
    */
-  syncTimer(banner: BannerView | undefined, pick?: CentralPickModel): void {
+  syncTimer(banner: BannerView | undefined, pick?: CentralPickModel, decisionDock?: SkillDecisionDockView): void {
     this.syncBanner(banner);
     this.centralPick?.syncTimer(pick);
+    this.syncDockTimer(decisionDock);
     if (!banner || !this.chooser.classList.contains('open') || this.chooser.classList.contains('reveal')) return;
     // phase49 M1：选将牌阵的顶部细字计时只改文本，不重建候选、不抢焦点；有限档 200ms ticker，unlimited 无 ticker。
     const base = banner.countdownLabel ?? '';
@@ -989,6 +1005,7 @@ export class Table {
   showReveal(model: RevealModel): void {
     this.restoreRestartLabels();
     this.closeCentralPick();
+    this.hideDecisionDock();
     const rows: ChooserItem[] = model.lines.map((line) => ({
       label: line.label,
       ...(line.sub ? { sub: line.sub } : {}),
@@ -1001,6 +1018,7 @@ export class Table {
   /** 断线/协议错误/重连中遮罩：复用终局揭示层结构（只覆盖 #stage，日志栏仍可读），按钮改为重连/更改设置 */
   showFault(title: string, lines: readonly string[]): void {
     this.closeCentralPick();
+    this.hideDecisionDock();
     this.restartButton.textContent = '重新连接并开新局';
     this.restartButton.title = '使用上一局实际设置重新连接并开始一局新游戏（不续玩旧局）';
     this.restartButton.setAttribute('aria-label', '重新连接并开新局');
@@ -1142,6 +1160,94 @@ export class Table {
     this.cancelButton.addEventListener('click', () => this.callbacks.onCancel());
     platter.append(this.confirmButton, this.cancelButton);
     return platter;
+  }
+
+  /**
+   * phase52：技能决策签骨架（纯展示纸签，不含按钮；确认/取消仍是 #platter 原有真按钮）。
+   * 只在 ViewModel 给出 invoke-skill 时取消 hidden；无询问不留空框、不占位、不拦点击。
+   * `.dd-body` 仅长说明变体显示，内容为权威 banner 全文。
+   */
+  private buildDecisionDock(): void {
+    const dock = el('section', 'decision-dock');
+    dock.id = 'skillDecisionDock';
+    dock.setAttribute('role', 'group');
+    dock.hidden = true;
+    this.dockLead = el('p', 'dd-lead');
+    this.dockLead.id = 'skillDecisionLead';
+    const row = el('div', 'dd-row');
+    this.dockSkill = el('span', 'dd-skill');
+    this.dockSkill.id = 'skillDecisionName';
+    this.dockTimer = el('span', 'dd-timer');
+    this.dockTimer.id = 'skillDecisionTimer';
+    this.dockTimer.setAttribute('role', 'timer');
+    this.dockTimer.dataset.timer = 'none';
+    this.dockTimer.hidden = true;
+    this.dockBody = el('p', 'dd-body');
+    this.dockBody.id = 'skillDecisionBody';
+    this.dockBody.hidden = true;
+    row.append(this.dockSkill, this.dockTimer);
+    dock.append(this.dockLead, row, this.dockBody);
+    this.decisionDock = dock;
+  }
+
+  /** 整帧同步决策签：有模型显示并按 variant+requestId+文案更新；无模型隐藏并清空，不在中央或签内重复显示同一询问。 */
+  private syncDecisionDock(dock: SkillDecisionDockView | undefined): void {
+    if (!this.decisionDock) return;
+    if (!dock) {
+      this.hideDecisionDock();
+      return;
+    }
+    const key = `${dock.variant}\u0001${dock.requestId}\u0001${dock.lead}\u0001${dock.skillName}\u0001${dock.text}`;
+    if (key !== this.dockKey) {
+      this.dockKey = key;
+      this.dockLead.textContent = dock.lead;
+      this.dockSkill.textContent = dock.skillName;
+      const long = dock.variant === 'long';
+      // 正文原样写入权威全文，仅长说明变体可见；短句保持原紧凑签 DOM 外观。
+      if (this.dockBody.hidden === long || this.dockBody.textContent !== (long ? dock.text : '')) {
+        this.dockBody.textContent = long ? dock.text : '';
+        this.dockBody.hidden = !long;
+      }
+      this.decisionDock.dataset.variant = dock.variant;
+      this.decisionDock.dataset.skill = dock.skill;
+      this.decisionDock.dataset.requestId = dock.requestId;
+      this.decisionDock.setAttribute('aria-label', dock.text);
+      this.table?.setAttribute('data-decision-variant', dock.variant);
+    }
+    this.decisionDock.hidden = false;
+    this.syncDockTimer(dock);
+  }
+
+  /** 计时 ticker 只改时限小纸签文字与 data-timer，不重建骨架、不抢焦点、不动按钮。 */
+  private syncDockTimer(dock: SkillDecisionDockView | undefined): void {
+    if (!this.decisionDock || this.decisionDock.hidden) return;
+    if (!dock) {
+      this.hideDecisionDock();
+      return;
+    }
+    const label = dock.timerLabel;
+    if (this.dockTimer.textContent !== label) this.dockTimer.textContent = label;
+    this.dockTimer.hidden = label === '';
+    this.dockTimer.dataset.timer = label === '' ? 'none' : dock.timerMode;
+  }
+
+  private hideDecisionDock(): void {
+    if (!this.decisionDock) return;
+    if (this.decisionDock.hidden && this.dockKey === '') return;
+    this.decisionDock.hidden = true;
+    if (this.decisionDock.dataset.variant !== undefined) delete this.decisionDock.dataset.variant;
+    if (this.decisionDock.dataset.skill !== undefined) delete this.decisionDock.dataset.skill;
+    if (this.decisionDock.dataset.requestId !== undefined) delete this.decisionDock.dataset.requestId;
+    this.decisionDock.removeAttribute('aria-label');
+    this.table?.removeAttribute('data-decision-variant');
+    this.dockLead.textContent = '';
+    this.dockSkill.textContent = '';
+    this.dockBody.textContent = '';
+    this.dockBody.hidden = true;
+    this.dockTimer.textContent = '';
+    this.dockTimer.hidden = true;
+    this.dockTimer.dataset.timer = 'none';
+    this.dockKey = '';
   }
 
   private syncTileStates(view: TableView): void {
