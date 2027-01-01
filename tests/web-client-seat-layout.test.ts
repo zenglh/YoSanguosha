@@ -32,9 +32,10 @@ function geometry(m: TableStageLayout) {
   const infoTop = m.stageHeight - m.selfbarH + 1 - m.infoH;
   const selfLeft = m.tier === 'fluid' ? 18 : m.tier === 'dense' ? 12 : 8;
   const selfRect = rect(selfLeft, m.stageHeight - (m.tier === 'fluid' ? 5 : 4) - m.selfH, m.selfW, m.selfH);
+  // phase51：牌堆实际落点由 pileX 单源给出（pileInset 仍只描述顶排内列座位与环周）。
   const piles = [
-    rect(m.pileInset, m.pilesTop + ((m.stageHeight - m.pilesBottomOffset) - m.pilesTop - m.pileH) / 2, m.pileW, m.pileH),
-    rect(m.stageWidth - m.pileInset - m.pileW, m.pilesTop + ((m.stageHeight - m.pilesBottomOffset) - m.pilesTop - m.pileH) / 2, m.pileW, m.pileH),
+    rect(m.pileX, m.pilesTop + ((m.stageHeight - m.pilesBottomOffset) - m.pilesTop - m.pileH) / 2, m.pileW, m.pileH),
+    rect(m.stageWidth - m.pileX - m.pileW, m.pilesTop + ((m.stageHeight - m.pilesBottomOffset) - m.pilesTop - m.pileH) / 2, m.pileW, m.pileH),
   ];
   const bottomY = m.stageHeight - m.bandBottomOffset;
   const faceRect = rect((m.stageWidth - m.playW) / 2, m.bandTop + (bottomY - m.bandTop - m.playH) / 2, m.playW, m.playH);
@@ -83,8 +84,8 @@ describe('phase50 · layoutTableStage 牌桌比例合同', () => {
       if (m.tier === 'narrow') {
         expect(m.playW, v.name + ' narrow center gap').toBeLessThanOrEqual(m.ring[2]!.x - (m.ring[1]!.x + m.foeCardW));
       } else {
-        const cradle = m.stageWidth - 2 * (m.pileInset + m.pileW) - 24;
-        expect(cradle, v.name + ' cradle').toBeGreaterThanOrEqual(m.playW + 2 * 30);
+        const cradle = m.stageWidth - 2 * (m.pileX + m.pileW) - 24;
+        expect(cradle, v.name + ' cradle').toBeGreaterThanOrEqual(m.playW + 2 * 30 - 0.05);
       }
     }
   });
@@ -234,7 +235,7 @@ describe('phase50 · layoutTableStage 牌桌比例合同', () => {
         expect(m.playMultiW).toBeGreaterThanOrEqual(90);
         expect(m.playMultiH).toBeCloseTo(m.playMultiW * 1.405, 1);
         const gap = m.tier === 'fluid' ? 24 : 18;
-        const availW = m.stageWidth - 2 * (m.pileInset + m.pileW + 12);
+        const availW = m.stageWidth - 2 * (m.pileX + m.pileW + 12);
         expect(2 * m.playMultiW + gap, v.name + ' width').toBeLessThanOrEqual(availW + 0.05);
         const regionH = (m.stageHeight - m.bandBottomOffset) - m.bandTop;
         const labelReserve = m.tier === 'fluid' ? 42 : 36;
@@ -279,7 +280,7 @@ describe('phase50 · layoutTableStage 牌桌比例合同', () => {
     expect(layoutTableStage(-3, 1296, 1000).ring).toEqual([]);
     expect(layoutTableStage(99, 1296, 1000).ring).toHaveLength(7);
     for (const m of [layoutTableStage(4, 120, 120), layoutTableStage(4, NaN, NaN), layoutTableStage(5, 0, 0), layoutTableStage(4, -50, Infinity), layoutTableStage(7, 900, 900)]) {
-      for (const value of [m.foeCardW, m.foeTileH, m.selfW, m.selfH, m.playW, m.playH, m.playMultiW, m.pileW, m.pileH, m.handW, m.selfbarH, m.bandTop, m.titleTop, m.bannerBottomOffset, m.pileInset]) {
+      for (const value of [m.foeCardW, m.foeTileH, m.selfW, m.selfH, m.playW, m.playH, m.playMultiW, m.pileW, m.pileH, m.handW, m.selfbarH, m.bandTop, m.titleTop, m.bannerBottomOffset, m.pileInset, m.pileX]) {
         expect(Number.isFinite(value)).toBe(true);
         expect(value).toBeGreaterThan(0);
       }
@@ -289,6 +290,157 @@ describe('phase50 · layoutTableStage 牌桌比例合同', () => {
         expect(s.y).toBeGreaterThanOrEqual(0);
       }
       expect(m.bandBottomOffset).toBeGreaterThan(m.bannerBottomOffset);
+    }
+  });
+});
+
+/** phase51 · owner 试玩反馈①：牌堆/弃牌从贴外侧座位向环心内收，同时不压中央出牌/环周座位；phase50 武将尺度/环周/手牌安全区不变。 */
+describe('phase51 · 牌堆/弃牌内收（pileX）与中央体裁/环周安全间距', () => {
+  // 修复前（phase50）N=4：牌堆左堆 x = pileInset：owner179、1920×1080 214、1600×1000 179、1366×768 156、1280×720 155、1024×640 140、800×600 132。
+  const N4 = [
+    { name: 'owner1600x812', sw: 1296, sh: 812, old: 179, pileX: 316, oldGap: 12, newGap: 149 },
+    { name: '1920x1080', sw: 1590, sh: 1080, old: 214, pileX: 403, oldGap: 14, newGap: 203 },
+    { name: '1600x1000', sw: 1296, sh: 1000, old: 179, pileX: 288, oldGap: 12, newGap: 121 },
+    { name: '1366x768', sw: 1106.5, sh: 768, old: 156, pileX: 252.3, oldGap: 10, newGap: 106.3 },
+    { name: '1280x720', sw: 1036.8, sh: 720, old: 155, pileX: 220.4, oldGap: 10, newGap: 75.4 },
+    { name: '1024x640', sw: 798.7, sh: 640, old: 140, pileX: 159.4, oldGap: 10, newGap: 29.4 },
+    { name: '800x600', sw: 580, sh: 600, old: 132, pileX: 146, oldGap: 8, newGap: 22 },
+  ] as const;
+
+  it('N=4 各验收视口牌堆明显内移：pileX 为新设计值、左右严格镜像、到外低席的呼吸间隙全部变宽', () => {
+    for (const row of N4) {
+      const m = layoutTableStage(4, row.sw, row.sh);
+      expect(m.pileInset, row.name + ' 环座内列不变').toBe(row.old);
+      expect(m.pileX, row.name + ' pileX').toBeCloseTo(row.pileX, 1);
+      expect(m.pileX - m.pileInset, row.name + ' 内移量').toBeGreaterThan(0);
+      expect(m.stageWidth - m.pileX - m.pileW).toBe(row.sw - row.pileX - m.pileW);
+      const low = m.ring.filter((s) => s.slot === 'side-low').sort((a, b) => a.x - b.x);
+      const rightLow = low[low.length - 1]!;
+      const leftGap = m.pileX - (low[0]!.x + m.foeCardW);
+      const rightGap = rightLow.x - (m.stageWidth - m.pileX);
+      expect(leftGap, row.name + ' 左外低席间隙').toBeCloseTo(row.newGap, 0);
+      expect(rightGap, row.name + ' 右外低席间隙').toBeCloseTo(row.newGap, 0);
+      expect(leftGap).toBeGreaterThan(row.oldGap + 10);
+      expect(rightGap).toBeCloseTo(leftGap, 5);
+      expect(m.pileX).toBeLessThan(m.stageWidth / 2);
+      expect(m.pileX + m.pileW).toBeLessThan(m.stageWidth - m.pileX - m.pileW);
+    }
+    // owner 1600×812@DPR1.8：左牌堆 x 179→316（内移 137 CSS px），右堆 973→836 对称；两堆内缘 460..836。
+    const owner = layoutTableStage(4, 1296, 812);
+    expect(owner.pileX).toBe(316);
+    expect(1296 - owner.pileX - owner.pileW).toBe(836);
+    expect(owner.pileX + owner.pileW).toBe(460);
+    // 环座与 phase50 批准位置逐位不变（含外低两席）。
+    expect(owner.ring.map((s) => [s.x, s.y])).toEqual([[23, 283.5], [179, 58], [973, 58], [1129, 283.5]]);
+    expect(owner.playW).toBe(178);
+    expect(owner.foeCardW).toBe(144);
+    expect(owner.handW).toBe(96);
+    expect(owner.selfbarH).toBe(216.5);
+  });
+
+  it('中央体裁净距：fluid/dense 牌堆内缘到单张（含最长方向纸签）/双张叠签保留区 ≥14px；实际单张牌面间隙更大', () => {
+    for (const v of VIEWS) {
+      for (let n = 1; n <= 7; n += 1) {
+        const m = layoutTableStage(n, v.sw, v.sh);
+        if (m.tier === 'narrow') continue;
+        const g = geometry(m);
+        const label = `${n} foes @ ${v.name}`;
+        const gap = m.tier === 'fluid' ? 24 : 18;
+        const labelGap = m.tier === 'fluid' ? 10 : 8;
+        const dirLabelMax = m.tier === 'fluid' ? 132 : 98;
+        const singleWorst = m.playW + labelGap + dirLabelMax;
+        const multiTotal = 2 * m.playMultiW + gap;
+        const central = Math.max(singleWorst, multiTotal);
+        const zoneLeft = m.stageWidth / 2 - central / 2;
+        const innerClearance = zoneLeft - (m.pileX + m.pileW);
+        expect(innerClearance, label + ' 中央保留区净距').toBeGreaterThanOrEqual(m.tier === 'fluid' ? 27.9 : 13.9);
+        const faceGap = g.faceRect.l - (m.pileX + m.pileW);
+        expect(faceGap, label + ' 单张牌面间隙').toBeGreaterThanOrEqual(m.tier === 'fluid' ? 98 : 66);
+        const between = m.stageWidth - 2 * (m.pileX + m.pileW);
+        expect((between - multiTotal) / 2, label + ' 双张叠签间隙').toBeGreaterThanOrEqual(13.9);
+        expect(m.playMultiW).toBeGreaterThanOrEqual(54);
+        expect(m.playMultiH).toBeCloseTo(m.playMultiW * 1.405, 1);
+      }
+    }
+  });
+
+  it('N=1..7 × 11 视口：新牌堆位置仍在环内、与外低/顶排 seats 及自己/手牌区不交，且比 phase50 旧两翼更靠环心且远离外侧座位', () => {
+    for (const v of VIEWS) {
+      for (let n = 1; n <= 7; n += 1) {
+        const m = layoutTableStage(n, v.sw, v.sh);
+        const label = `${n} foes @ ${v.name}`;
+        const g = geometry(m);
+        expect(m.pileX, label + ' pileX >= 旧位置').toBeGreaterThanOrEqual(m.pileInset);
+        expect(m.pileX, label + ' 左堆不过环心').toBeLessThan(m.stageWidth / 2 - m.pileW / 2);
+        for (const p of g.piles) {
+          expect(p.l, label).toBeGreaterThanOrEqual(0);
+          expect(p.r + 6, label + ' 牌堆叠影右缘').toBeLessThanOrEqual(m.stageWidth + 0.05);
+          expect(overlapArea(p, g.selfRect), label + ' 牌堆×自己').toBe(0);
+          expect(p.t, label).toBeGreaterThan(m.pilesTop - 0.1);
+          expect(p.b, label).toBeLessThan(m.stageHeight - m.pilesBottomOffset + 0.1);
+        }
+        for (const seat of g.seats) {
+          for (const p of g.piles) expect(overlapArea(seat.rect, p), `${label} seat×pile`).toBe(0);
+          expect(overlapArea(seat.rect, g.faceRect), `${label} seat×face`).toBe(0);
+        }
+        const lows = m.ring.filter((s) => s.slot === 'side-low').sort((a, b) => a.x - b.x);
+        if (lows.length) {
+          const leftGap = m.pileX - (lows[0]!.x + m.foeCardW);
+          const rightGap = lows[lows.length - 1]!.x - (m.stageWidth - m.pileX);
+          const oldGap = m.pileInset - (lows[0]!.x + m.foeCardW);
+          expect(leftGap, label + ' 左外席新间隙').toBeGreaterThan(oldGap + 8);
+          expect(rightGap, label + ' 右外席新间隙').toBeCloseTo(leftGap, 1);
+          expect(leftGap, label + ' 外席呼吸间隙>=20').toBeGreaterThanOrEqual(19.9);
+        }
+        const topSeats = g.seats.filter((s) => s.slot !== 'side-low');
+        for (const s of topSeats) expect(s.rect.b, label + ' 顶排底 < 牌堆顶').toBeLessThanOrEqual(m.pilesTop + 0.1);
+      }
+    }
+  });
+
+  it('6–8 人紧凑档（dense/narrow N=5..7）牌堆同样内收且保持原尺度：外低席不碰、中央双卡净距不缩水', () => {
+    for (const [sw, sh] of [[798.7, 640], [580, 600]] as const) {
+      for (const n of [5, 6, 7] as const) {
+        const m = layoutTableStage(n, sw, sh);
+        const label = `${n}@${sw}`;
+        expect(m.foeCardW).toBe(96);
+        expect(m.selfW).toBe(118);
+        expect(m.pileW, label).toBe(m.tier === 'dense' ? 118 : 82);
+        expect(m.pileX, label + ' 内收').toBeGreaterThan(m.pileInset);
+        const lows = m.ring.filter((s) => s.slot === 'side-low').sort((a, b) => a.x - b.x);
+        const leftGap = m.pileX - (lows[0]!.x + m.foeCardW);
+        const rightGap = lows[lows.length - 1]!.x - (sw - m.pileX);
+        expect(leftGap, label).toBeCloseTo(rightGap, 1);
+        expect(leftGap, label).toBeGreaterThanOrEqual(19.9);
+        const faceLeft = sw / 2 - m.playW / 2;
+        const faceGap = faceLeft - (m.pileX + m.pileW);
+        if (m.tier === 'dense') {
+          const inner = sw / 2 - (2 * m.playMultiW + 18) / 2 - (m.pileX + m.pileW);
+          expect(inner, label + ' dense 双卡净距').toBeGreaterThanOrEqual(13.9);
+          expect(faceGap, label).toBeGreaterThanOrEqual(60);
+        } else {
+          expect(faceGap, label + ' narrow 与出牌面等距').toBeCloseTo(leftGap, 0);
+        }
+      }
+    }
+    expect(layoutTableStage(4, 798.7, 640).pileX).toBe(159.4);
+    expect(layoutTableStage(4, 580, 600).pileX).toBe(146);
+  });
+
+  it('phase50 关键合同不因内收改变：图幅/出牌/手牌/自栏/环周数保持', () => {
+    const owner = layoutTableStage(4, 1296, 812);
+    expect([owner.foeCardW, owner.playW, owner.playMultiW, owner.handW, owner.selfbarH, owner.bandTop, owner.titleTop]).toEqual([144, 178, 145, 96, 216.5, 276.4, 276.4]);
+    const d = layoutTableStage(4, 798.7, 640);
+    expect([d.foeCardW, d.playW, d.playMultiW, d.handW, d.tier]).toEqual([118, 110, 90, 72, 'dense']);
+    const n = layoutTableStage(4, 580, 600);
+    expect([n.foeCardW, n.playW, n.playMultiW, n.handW, n.selfbarH]).toEqual([118, 80, 80, 70, 190]);
+    for (const v of VIEWS) {
+      for (let count = 0; count <= 7; count += 1) {
+        const m = layoutTableStage(count, v.sw, v.sh);
+        expect(m.ring, `${count}@${v.name}`).toHaveLength(count);
+        expect(m.handSafeTop).toBeGreaterThanOrEqual(Math.abs(m.handLiftSelected) + 6);
+        expect(m.pileW).toBe(m.tier === 'narrow' ? 82 : m.tier === 'dense' ? 118 : m.foeCardW);
+      }
     }
   });
 });

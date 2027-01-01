@@ -50,8 +50,14 @@ export interface TableStageLayout {
   readonly titleTop: number;
   readonly pileW: number;
   readonly pileH: number;
-  /** 环内两侧牌堆距舞台左右边的距离（=侧席外列 + 对手卡宽 + 间隙）。 */
+  /** 顶排内列座位的左起 x（=侧席外列 + 对手卡宽 + 间隙）；环周座位仍按它排布，phase51 起不再等于牌堆位置。 */
   readonly pileInset: number;
+  /**
+   * phase51：牌堆/弃牌左堆距舞台左边 x（右堆镜像 = stageWidth - pileX - pileW）。
+   * 在 phase50 的 pileInset 基础上向环心内收：fluid/dense 以中央出牌展示（单张含纸签/双张最宽）的净距为约束取最靠舞台中心的安全位置，
+   * narrow 在两侧外低席与中央出牌面之间等距居中。外低两席与环周落点不变。
+   */
+  readonly pileX: number;
   readonly handW: number;
   readonly selfbarH: number;
   readonly infoH: number;
@@ -182,8 +188,21 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
       for (const x of spreadTopRail(nTop, rail)) push(x, foeTop, count >= 5 && x === centerX ? 'top-center' : 'top');
       push(outerR, lowerY, 'side-low');
     }
-    const availW = width - 2 * (pileInset + pileW + 12);
+    // phase51 牌堆内收：先按 phase50 原两侧位置算多卡最大图幅（保持既有图幅合同不变），
+    // 再以「最宽中央展示体裁（单张含最长方向纸签 / 两张收小叠签）」为中央保留区，把两堆推到紧邻该区的位置。
+    const availW0 = width - 2 * (pileInset + pileW + 12);
     const multiMaxByH = Math.floor((regionH - 4 - 42) / 1.405);
+    const multiW0 = Math.max(54, Math.min(playW, multiMaxByH, Math.floor((availW0 - 24) / 2)));
+    const playGap = 24;
+    const labelGap = 10;
+    const dirLabelMax = 132; // style.css fluid：.playzone .pc .dir max-width:132px
+    const singleNeed = playW + labelGap + dirLabelMax;
+    const centralNeed = Math.max(singleNeed, 2 * multiW0 + playGap);
+    const zoneLeft = width / 2 - centralNeed / 2;
+    const fluidInnerGap = 28; // 牌堆内缘到最宽中央体裁外缘的最小净距
+    const maxPileX = zoneLeft - fluidInnerGap - pileW;
+    const pileX = round1(Math.max(pileInset, Math.min(maxPileX, width / 2 - pileW)));
+    const availW = width - 2 * (pileX + pileW + 12);
     const multiMaxByW = Math.floor((availW - 24) / 2);
     const playMultiW = Math.max(54, Math.min(playW, multiMaxByH, multiMaxByW));
     return {
@@ -191,8 +210,8 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
       foeCardW: figW, artH, foeTileH: tileMaxH, metaW: Math.round(clamp(figW * 0.68, 94, 116)), nameFs,
       selfW: figW, selfH: artH, playW, playH, playShrinkW: shrinkW, playShrinkH: round1(shrinkW * 1.405),
       playMultiW, playMultiH: round1(playMultiW * 1.405), playMultiStacked: true,
-      playMultiTop: bandTop, playMultiInset: round1(pileInset + pileW + 12), titleTop: bandTop,
-      pileW, pileH, pileInset, handW, selfbarH, infoH, bandTop, bandBottomOffset,
+      playMultiTop: bandTop, playMultiInset: round1(pileX + pileW + 12), titleTop: bandTop,
+      pileW, pileH, pileInset, pileX, handW, selfbarH, infoH, bandTop, bandBottomOffset,
       bannerBottomOffset, bannerSingleH, bannerExtraLineH, pilesTop, pilesBottomOffset,
       handSafeTop: 18, handSafeX: 8, handSafeBottom: 4, handLiftHover: -4, handLiftSelected: -6, ring,
     };
@@ -255,8 +274,20 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
     }
     const pileW = railW;
     const pileH = round1(pileW * (130 / 93));
-    const availW = width - 2 * (inset + pileW + 12);
+    // phase51 牌堆内收（dense）：dense 档横向最紧。先按原两侧位置求多卡图幅，再为最宽中央展示体裁留净距，
+    // 把两堆向中心推到紧邻中央带两侧；外低两席（含紧凑档）位置不变。
+    const availW0 = width - 2 * (inset + pileW + 12);
     const multiMaxByH = Math.floor((regionH - 3 - 36) / 1.405);
+    const multiW0 = Math.max(54, Math.min(playW, multiMaxByH, Math.floor((availW0 - 18) / 2)));
+    const playGap = 18;
+    const labelGap = 8;
+    const dirLabelMax = 98; // style.css dense：.playzone .pc .dir max-width:98px
+    const centralNeed = Math.max(playW + labelGap + dirLabelMax, 2 * multiW0 + playGap);
+    const zoneLeft = width / 2 - centralNeed / 2;
+    const denseInnerGap = 14; // 紧凑档仍留出可见留白间隙，同时给中央体裁净距
+    const maxPileX = zoneLeft - denseInnerGap - pileW;
+    const pileX = round1(Math.max(inset, Math.min(maxPileX, width / 2 - pileW)));
+    const availW = width - 2 * (pileX + pileW + 12);
     const multiMaxByW = Math.floor((availW - 18) / 2);
     const playMultiW = Math.max(54, Math.min(playW, multiMaxByH, multiMaxByW));
     return {
@@ -264,8 +295,8 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
       foeCardW: figW, artH, foeTileH: tileH, metaW: figW, nameFs: 16,
       selfW: railW, selfH: artOuterHeight(railW), playW, playH, playShrinkW: 16, playShrinkH: round1(16 * 1.405),
       playMultiW, playMultiH: round1(playMultiW * 1.405), playMultiStacked: true,
-      playMultiTop: bandTop, playMultiInset: round1(inset + pileW + 12), titleTop: bandTop,
-      pileW, pileH, pileInset: inset, handW, selfbarH, infoH, bandTop, bandBottomOffset,
+      playMultiTop: bandTop, playMultiInset: round1(pileX + pileW + 12), titleTop: bandTop,
+      pileW, pileH, pileInset: inset, pileX, handW, selfbarH, infoH, bandTop, bandBottomOffset,
       bannerBottomOffset, bannerSingleH, bannerExtraLineH, pilesTop, pilesBottomOffset,
       handSafeTop: 16, handSafeX: 8, handSafeBottom: 2, handLiftHover: -4, handLiftSelected: -6, ring,
     };
@@ -335,13 +366,19 @@ export function layoutTableStage(opponentCount: number, stageWidth: number, stag
     else if (count === 3) { push(outerL, lowerY, 'side-low'); push(centerX, foeTop, 'top-center'); push(outerR, lowerY, 'side-low'); }
     else if (count >= 4) { push(outerL, lowerY, 'side-low'); push(innerL, foeTop, 'top'); push(innerR, foeTop, 'top'); push(outerR, lowerY, 'side-low'); }
   }
+  // phase51 牌堆内收（narrow）：800×600 横向很紧，两堆在「左外低席右缘」与「中央出牌面左缘」之间等距居中；
+  // 紧凑 6–8 人档同样按外低席内缘计算。外低席/顶排/自栏尺寸均不变。
+  const outerLowRightEdge = outerMargin + foeW;
+  const faceLeft = width / 2 - playW / 2;
+  const balancedPileX = (faceLeft + outerLowRightEdge - pileW) / 2;
+  const pileX = round1(Math.max(pileInset, Math.min(balancedPileX, width / 2 - pileW)));
   return {
     ...base,
     foeCardW: foeW, artH, foeTileH: tileH, metaW: foeW, nameFs: compactFoes ? 13 : 16,
     selfW, selfH, playW, playH, playShrinkW: shrinkW, playShrinkH: round1(shrinkW * 1.405),
     playMultiW: playW, playMultiH: playH, playMultiStacked: false,
     playMultiTop: round1(foeTop + tileH), playMultiInset: round1(outerMargin + foeW), titleTop: blocked ? pilesTop : round1(foeTop + tileH),
-    pileW, pileH, pileInset, handW, selfbarH, infoH, bandTop, bandBottomOffset,
+    pileW, pileH, pileInset, pileX, handW, selfbarH, infoH, bandTop, bandBottomOffset,
     bannerBottomOffset, bannerSingleH, bannerExtraLineH, pilesTop, pilesBottomOffset,
     handSafeTop: 16, handSafeX: 6, handSafeBottom: 2, handLiftHover: -4, handLiftSelected: -6, ring,
   };

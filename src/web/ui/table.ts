@@ -2,7 +2,7 @@ import type { EquipSlotKey, LogEntry, PlayerView } from '../../protocol';
 import { equipmentTooltip, generalTooltip, judgmentTooltip } from '../client/info';
 import type { TooltipModel } from '../client/info';
 import { InfoTooltip } from './tooltip';
-import { judgeTapAttrs } from '../client/skills';
+import { judgeTapAttrs, skillButtonTooltip } from '../client/skills';
 import { cardFaceMark, cardLabel, roleLabel } from '../../shared/names';
 import { describeUse } from '../client/playback';
 import { DEFAULT_SETUP, MODE_CHOICES, SETUP_DISPLAY, SETUP_NOTE, TIMER_CHOICES, parseModePreset, parseTimerPreset } from '../client/setup';
@@ -375,6 +375,7 @@ export class Table {
     px('--p50-pile-w', layout.pileW);
     px('--p50-pile-h', layout.pileH);
     px('--p50-pile-inset', layout.pileInset);
+    px('--p50-pile-x', layout.pileX);
     px('--p50-meta-w', layout.metaW);
     px('--p50-name-fs', layout.nameFs);
     px('--p50-selfbar-h', layout.selfbarH);
@@ -666,6 +667,11 @@ export class Table {
       this.tooltip.hide();
       return;
     }
+    // phase51：技能按钮/禁用技能悬停 → 紧凑纸签锚在技能按钮组上方/侧方，不再跟随鼠标铺开压手牌与出牌舞台。
+    if (hit.model.variant === 'skill') {
+      this.showSkillTip(hit.model, hit.el);
+      return;
+    }
     // 选将候选：phase49 M1 浮在卡片正上方居中（卡内移动位置稳定）；其余信息跟随鼠标（既有行为）
     if (hit.el.dataset.anchor === 'above') {
       this.tooltip.showAboveAnchor(hit.model, hit.el.getBoundingClientRect(), hit.el);
@@ -674,6 +680,14 @@ export class Table {
     } else {
       this.tooltip.show(hit.model, event.clientX, event.clientY);
     }
+  }
+
+  /** phase51：技能纸签统一锚在 #skillDock 矩形（整组按钮）上，避免多技能时盖住相邻技能按钮。 */
+  private showSkillTip(model: TooltipModel, button: HTMLElement): void {
+    if (!this.tooltip || !this.skillDock) return;
+    const dock = this.skillDock.getBoundingClientRect();
+    if (dock.width <= 0 || dock.height <= 0) return;
+    this.tooltip.showSkillAnchor(model, dock, { describedBy: button, tier: this.table?.dataset.p50Tier });
   }
 
   /** 键盘聚焦候选卡时显示与悬停相同的浮层，锚在卡片旁 */
@@ -1333,26 +1347,23 @@ export class Table {
       btn.dataset.skill = sk.skill;
       btn.dataset.skillAction = sk.action;
       btn.textContent = sk.label;
-      btn.title = sk.enabled ? `发动【${sk.label}】：${sk.reason}` : `【${sk.label}】${sk.reason}`;
+      // phase51：技能按钮不再挂原生 title（否则与自定义纸签叠成两层提示）；完整技能+可用性仍在 aria-label。
       btn.setAttribute('aria-label', `${sk.label}：${sk.description}。${sk.reason}`);
       btn.setAttribute('aria-disabled', sk.enabled ? 'false' : 'true');
       if (sk.action === 'viewAs') btn.setAttribute('aria-pressed', sk.pressed === true ? 'true' : 'false');
       btn.tabIndex = sk.enabled ? 0 : -1;
       const key = `skill:${sk.skill}`;
       btn.dataset.info = key;
-      this.infoModels.set(key, {
-        kind: '武将技能',
-        title: sk.label,
-        subtitle: sk.enabled ? '可点击 / 按 Q 触发' : '当前不可用',
-        sections: [
-          ...(sk.description ? [{ heading: '技能描述', text: sk.description }] : []),
-          { heading: sk.enabled ? '操作' : '不可用原因', text: sk.reason },
-        ],
-      });
+      this.infoModels.set(key, skillButtonTooltip(sk));
       btn.addEventListener('click', () => {
         if (!sk.enabled) return;
         this.callbacks.onSkill(sk.skill);
       });
+      // phase51：键盘 Tab 聚焦可用技能钮时显示同一张紧凑纸签；失焦隐藏（悬停仍走 stage 委托）。
+      btn.addEventListener('focus', () => {
+        this.showSkillTip(this.infoModels.get(key) ?? skillButtonTooltip(sk), btn);
+      });
+      btn.addEventListener('blur', () => this.tooltip?.hide());
       this.skillDock.append(btn);
     }
     if (focusSkill) {

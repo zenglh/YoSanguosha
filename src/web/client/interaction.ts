@@ -88,6 +88,11 @@ export interface PlayDraft {
   readonly viewAs: ViewAsPickState | null;
   readonly pendingQuery?: PendingQuery;
   readonly targetResult?: TargetResult;
+  /**
+   * phase51：当前候选「空前缀」由服务端返回的合法目标全集（仅同一 optionId 有效，换牌/换请求/重查空前缀时更新）。
+   * 只用于单目标牌已选 A 后直接换选 B 的服务端权威候选来源，不在客户端推演任何规则合法性。
+   */
+  readonly rootLegalSeats?: readonly number[];
 }
 
 export interface CardsDraft {
@@ -207,7 +212,32 @@ export function currentTargetResult(
   return result;
 }
 
-/** 该候选此刻可点/高亮的座位：已选目标（可点取消）∪ 当前前缀服务端返回的合法下一目标 */
+/**
+ * phase51：最终只需一个目标的候选已合法选中 A 时，可直接换选的其它合法座位（B）。
+ * 判据完全来自服务端帧，不查牌表、不猜牌名：
+ * - 候选 requiresTargets 且 minTargets<=1（一个目标即可成立）；
+ * - 当前已选恰 1 个目标，且服务端对前缀 [A] 的查询已返回、合法下一目标为空（服务端明确「不能再加目标」→ 该牌最多只要这一个）；
+ * - 换选来源只取同一候选在空前缀 [ ] 时服务端返回的 rootLegalSeats（从空选起也权威合法的座位）。
+ * 多目标牌（选 A 后服务端仍返回可加的 B）永不进入此分支，保持既有累加/取消；choose-player(s) 等其它询问无关。
+ * 返回不含当前已选目标的替代座位；不满足条件或没有替代者时 undefined。
+ */
+export function singleTargetAlternatives(state: InteractionState, prompt: PromptBody | undefined): readonly number[] | undefined {
+  if (!isPlayLike(prompt)) return undefined;
+  const optionId = selectedPlayOptionId(state, prompt);
+  if (!optionId) return undefined;
+  const candidate = prompt.candidates.find((each) => each.optionId === optionId);
+  if (!candidate || !candidate.requiresTargets || candidate.minTargets > 1) return undefined;
+  const play = state.play;
+  if (play.targets.length !== 1) return undefined;
+  const root = play.rootLegalSeats;
+  if (!root) return undefined;
+  const result = currentTargetResult(state, prompt);
+  if (!result || result.legalSeats.length !== 0) return undefined;
+  const alternatives = root.filter((seat) => !play.targets.includes(seat));
+  return alternatives.length > 0 ? alternatives : undefined;
+}
+
+/** 该候选此刻可点/高亮的座位：已选目标（可点取消）∪ 当前前缀服务端返回的合法下一目标 ∪ 单目标牌的可直接换选目标 */
 export function selectableTargetSeats(state: InteractionState, prompt: PromptBody | undefined): ReadonlySet<number> {
   const seats = new Set<number>();
   if (!isPlayLike(prompt)) return seats;
@@ -218,6 +248,7 @@ export function selectableTargetSeats(state: InteractionState, prompt: PromptBod
   for (const seat of state.play.targets) seats.add(seat);
   const result = currentTargetResult(state, prompt);
   if (result) for (const seat of result.legalSeats) if (!state.play.targets.includes(seat)) seats.add(seat);
+  for (const seat of singleTargetAlternatives(state, prompt) ?? []) seats.add(seat);
   return seats;
 }
 
@@ -377,9 +408,15 @@ export class InteractionController {
     if (!active || !this.prompt) return;
     const queryId = this.makeQueryId();
     const pendingQuery: PendingQuery = { queryId, requestId: active.requestId, optionId, prefix: [...targets] };
+    // phase51：空前缀重查时旧 rootLegalSeats 作废（等新结果）；已有目标的后续前缀查询保留同一候选的 root 集合。
+    const { rootLegalSeats: previousRoot, ...playRest } = this.state.play;
+    const rootLegalSeats = targets.length > 0 ? previousRoot : undefined;
     this.state = {
       ...this.state,
-      play: { ...this.state.play, optionId, targets: [...targets], pendingQuery, targetResult: undefined },
+      play: {
+        ...playRest, optionId, targets: [...targets], pendingQuery, targetResult: undefined,
+        ...(rootLegalSeats !== undefined ? { rootLegalSeats } : {}),
+      },
     };
     this.options.send({
       v: 3,
@@ -415,15 +452,19 @@ export class InteractionController {
       const matched = viewAsStatus(deriveViewAsPlans(prompt.candidates), this.state.play.viewAs).matched;
       if (matched?.candidate.optionId === pending.optionId) {
         const seat = message.legalSeats[0]!;
+        // phase51：自动预选前先记下空前缀的权威合法集（ViewAs 单目标牌之后若要换选，仍以它为唯一来源）。
+        this.set({ ...this.state, play: { ...this.state.play, rootLegalSeats: [...message.legalSeats] } });
         this.issueQuery(pending.optionId, [seat]);
         return;
       }
     }
 
+    const rootLegalSeats = pending.prefix.length === 0 ? [...message.legalSeats] : this.state.play.rootLegalSeats;
     this.set({
       ...this.state,
       play: {
         ...this.state.play,
+        ...(rootLegalSeats !== undefined ? { rootLegalSeats } : {}),
         pendingQuery: undefined,
         targetResult: {
           queryId: pending.queryId,
@@ -730,6 +771,12 @@ export class InteractionController {
     if (play.pendingQuery) return;
     const result = currentTargetResult(this.state, prompt);
     if (!result) return;
+    // phase51：最终只需一个目标的牌已选 A 时，点另一个「从空选起也权威合法」的 B 直接替换为 [B]（不留 A、零提交）；
+    // 多目标牌（服务端对 [A] 仍返回可加目标）不走这里，保持累加。确认/右键仍显式提交最终 [B]。
+    if (singleTargetAlternatives(this.state, prompt)?.includes(seat)) {
+      this.issueQuery(optionId, [seat]);
+      return;
+    }
     if (!result.legalSeats.includes(seat)) return;
     this.issueQuery(optionId, [...play.targets, seat]);
   }

@@ -34,6 +34,8 @@ export const TOOLTIP_MARGIN = 8;
 export const TOOLTIP_GAP = 16;
 /** phase49 M1：选将纸签与悬停牌顶的留白；也是翻到下方/侧边的间距。 */
 export const TOOLTIP_ABOVE_GAP = 20;
+/** phase51：紧凑技能纸签与技能按钮组之间的间距、以及舞台内最小留白。 */
+export const SKILL_TIP_GAP = 10;
 
 export type AbovePlacement = Placement & { readonly placement: 'above' | 'below' | 'right' | 'left' };
 
@@ -98,6 +100,29 @@ export function placeAboveAnchor(anchor: Box, size: Size, viewport: Viewport): A
   return { left: Math.round(centeredLeft), top: Math.round(clamp(above, TOOLTIP_MARGIN, maxTop)), placement: 'above' };
 }
 
+/** phase51：技能纸签的锚定结果；placement 供后续样式/定位扩展。 */
+export type SkillPanelPlacement = Placement & { readonly placement: 'above' | 'below' };
+
+/**
+ * phase51：紧凑技能纸签围绕技能按钮组（锚点）定位，限制在舞台矩形内。
+ * - 优先放在锚点正上方（bottom = anchor.top - SKILL_TIP_GAP），不遮挡锚点本身；
+ * - 上方放不下则翻到正下方；上下都放不下时夹在舞台内并保留最小留白；
+ * - align='end'：纸签右缘对齐锚点右缘（fluid/dense 的左侧竖排技能列，向右展开会压手牌，故向左展开）；
+ *   align='start'：纸签左缘对齐锚点左缘（narrow 的顶部横排技能条，向下/向左展开会压武将，故向右展开）。
+ * 纯函数，Node 可穷举边界。
+ */
+export function placeSkillPanel(anchor: Box, size: Size, viewport: Viewport, align: 'start' | 'end'): SkillPanelPlacement {
+  const maxLeft = Math.max(TOOLTIP_MARGIN, viewport.width - size.width - TOOLTIP_MARGIN);
+  const wantedLeft = align === 'start' ? anchor.left : anchor.right - size.width;
+  const left = clamp(wantedLeft, TOOLTIP_MARGIN, maxLeft);
+  const maxTop = Math.max(TOOLTIP_MARGIN, viewport.height - size.height - TOOLTIP_MARGIN);
+  const above = anchor.top - SKILL_TIP_GAP - size.height;
+  if (above >= TOOLTIP_MARGIN) return { left: Math.round(left), top: Math.round(clamp(above, TOOLTIP_MARGIN, maxTop)), placement: 'above' };
+  const below = anchor.bottom + SKILL_TIP_GAP;
+  if (below <= viewport.height - TOOLTIP_MARGIN - size.height) return { left: Math.round(left), top: Math.round(clamp(below, TOOLTIP_MARGIN, maxTop)), placement: 'below' };
+  return { left: Math.round(left), top: Math.round(clamp(above, TOOLTIP_MARGIN, maxTop)), placement: 'above' };
+}
+
 export class InfoTooltip {
   private readonly root: HTMLElement;
   /** 纸签指针三角是 root 的兄弟（root 需要 overflow-y:auto 防大字体/极小窗裁正文，伪元素会被滚动容器裁掉）。 */
@@ -140,6 +165,39 @@ export class InfoTooltip {
     if (model === this.current) return;
     this.current = model;
     this.root.textContent = '';
+    if (model.variant === 'skill') {
+      // phase51：紧凑技能纸签——标题行（类别 + 技能名 + 状态）一行，正文为技能说明原文，底部一行短提示。
+      const head = document.createElement('div');
+      head.className = 'tt-head';
+      const kind = document.createElement('span');
+      kind.className = 'tt-kind';
+      kind.textContent = model.kind;
+      const title = document.createElement('span');
+      title.className = 'tt-title';
+      title.textContent = model.title;
+      head.append(kind, title);
+      if (model.subtitle) {
+        const sub = document.createElement('span');
+        sub.className = 'tt-sub';
+        sub.textContent = model.subtitle;
+        head.append(sub);
+      }
+      this.root.append(head);
+      for (const section of model.sections) {
+        if (!section.text) continue;
+        const body = document.createElement('div');
+        body.className = 'tt-body';
+        body.textContent = section.text;
+        this.root.append(body);
+      }
+      if (model.hint) {
+        const note = document.createElement('div');
+        note.className = 'tt-note';
+        note.textContent = model.hint;
+        this.root.append(note);
+      }
+      return;
+    }
     const kind = document.createElement('div');
     kind.className = 'tt-kind';
     kind.textContent = model.kind;
@@ -176,6 +234,8 @@ export class InfoTooltip {
     this.root.hidden = false;
     delete this.root.dataset.variant;
     delete this.root.dataset.placement;
+    delete this.root.dataset.tone;
+    delete this.root.dataset.tier;
     this.move(x, y);
   }
 
@@ -187,6 +247,8 @@ export class InfoTooltip {
     this.root.hidden = false;
     delete this.root.dataset.variant;
     delete this.root.dataset.placement;
+    delete this.root.dataset.tone;
+    delete this.root.dataset.tier;
     const { rect: host, viewport } = this.hostBox();
     const local: Box = {
       left: anchor.left - host.left,
@@ -206,6 +268,8 @@ export class InfoTooltip {
     this.setDescribed(describedBy ?? null);
     this.root.hidden = false;
     this.root.dataset.variant = 'general-lineup';
+    delete this.root.dataset.tone;
+    delete this.root.dataset.tier;
     const { rect: host, viewport } = this.hostBox();
     const local: Box = {
       left: anchor.left - host.left,
@@ -238,6 +302,34 @@ export class InfoTooltip {
     this.arrow.hidden = false;
   }
 
+  /**
+   * phase51：技能按钮悬停/聚焦的紧凑纸签，锚在技能按钮组矩形（dock）上而不是跟随鼠标。
+   * tier 决定纸签宽度档（fluid 256 / dense 190 / narrow 288 CSS px，见 style.css），也决定左右对齐方向。
+   */
+  showSkillAnchor(model: TooltipModel, anchor: Box, options?: { readonly describedBy?: HTMLElement; readonly tier?: string }): void {
+    this.paint(model);
+    this.setDescribed(options?.describedBy ?? null);
+    this.arrow.hidden = true;
+    delete this.arrow.dataset.placement;
+    const tier = options?.tier === 'dense' || options?.tier === 'narrow' ? options.tier : 'fluid';
+    this.root.hidden = false;
+    this.root.dataset.variant = model.variant ?? 'skill';
+    this.root.dataset.tone = model.tone ?? 'ready';
+    this.root.dataset.tier = tier;
+    const { rect: host, viewport } = this.hostBox();
+    const local: Box = {
+      left: anchor.left - host.left,
+      top: anchor.top - host.top,
+      right: anchor.right - host.left,
+      bottom: anchor.bottom - host.top,
+    };
+    const size = this.root.getBoundingClientRect();
+    const placed = placeSkillPanel(local, size, viewport, tier === 'narrow' ? 'start' : 'end');
+    this.root.dataset.placement = placed.placement;
+    this.root.style.left = `${placed.left}px`;
+    this.root.style.top = `${placed.top}px`;
+  }
+
   /** x/y 是视口坐标（MouseEvent.clientX/Y）；换算成相对牌桌舞台的坐标后夹在舞台内 */
   move(x: number, y: number): void {
     if (this.root.hidden) return;
@@ -256,5 +348,7 @@ export class InfoTooltip {
     delete this.arrow.dataset.placement;
     delete this.root.dataset.variant;
     delete this.root.dataset.placement;
+    delete this.root.dataset.tone;
+    delete this.root.dataset.tier;
   }
 }

@@ -703,8 +703,8 @@ export function buildViewModel(state: ClientState, draft: InteractionState, now:
   const rawSkillButtons = self ? buildSkillButtons(self, request, candidates, mode?.skill) : [];
   const skillButtons: SkillButtonView[] = rawSkillButtons.map((button) => {
     if (!button.enabled) return button;
-    if (submitting) return { ...button, enabled: false, reason: '操作已提交，等待服务端回复' };
-    if (pickActive) return { ...button, enabled: false, reason: '请先完成选牌' };
+    if (submitting) return { ...button, enabled: false, reason: '操作已提交，等待服务端回复', shortReason: '已提交，等待服务端回复' };
+    if (pickActive) return { ...button, enabled: false, reason: '请先完成选牌', shortReason: '请先完成当前选牌' };
     return button;
   });
 

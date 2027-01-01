@@ -20,6 +20,12 @@ export interface TooltipModel {
   readonly title: string;
   readonly subtitle?: string;
   readonly sections: readonly TooltipSection[];
+  /** phase51：紧凑武将技能纸签（仅技能按钮悬停/聚焦）；缺省为既有整卡/装备/选将纸签排版。 */
+  readonly variant?: 'skill';
+  /** phase51：技能纸签状态色调（可发动 / 选牌中 / 当前不可用）。 */
+  readonly tone?: 'ready' | 'active' | 'blocked';
+  /** phase51：技能纸签底部的简短操作提示或不可用原因（完整版仍在 aria-label / SkillButtonView.reason）。 */
+  readonly hint?: string;
 }
 
 interface CardRow {

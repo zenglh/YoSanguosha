@@ -799,12 +799,18 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
 
 #app.table-live .skilldock { position:absolute; z-index:8; left:244px; top:calc(var(--selfbar-h) - 211px); width:74px; display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:8px; padding:0; }
 #app.table-live .skilldock:empty { display:none; }
-#app.table-live .skillbtn.r4skill { position:relative; display:flex; align-items:center; justify-content:center; width:100%; min-height:62px; height:auto; padding:8px 5px 20px; border-radius:13px 15px 12px 14px; border:1.3px solid #254759; background:linear-gradient(152deg,rgba(253,249,238,.96),rgba(246,240,225,.92)); color:var(--ink-deep); font-family:var(--font-serif); font-size:19px; font-weight:800; letter-spacing:.05em; line-height:1.2; text-align:center; white-space:normal; box-shadow:0 7px 12px -10px rgba(23,51,63,.62),inset 0 1px 0 rgba(255,253,245,.95); transition:background .16s ease,color .16s ease,box-shadow .16s ease; }
-#app.table-live .skillbtn.r4skill::before { content:""; position:absolute; right:7px; top:7px; width:5px; height:5px; border-radius:50%; background:var(--cinnabar); box-shadow:0 0 0 2px rgba(185,71,45,.12); }
-#app.table-live .skillbtn.r4skill:hover:enabled, #app.table-live .skillbtn.r4skill.active, #app.table-live .skillbtn.r4skill.viewAs, #app.table-live .skillbtn.r4skill.invoke { background:linear-gradient(150deg,#214356,#173648); color:#fbf1d9; border-color:#112b3b; box-shadow:0 10px 16px -10px rgba(16,38,52,.8),inset 0 0 0 1px rgba(255,232,196,.12); }
-#app.table-live .skillbtn.r4skill.viewAs { border-color:#2f6c72; }
-#app.table-live .skillbtn.r4skill.invoke { border-color:#a84a35; }
-#app.table-live .skillbtn.r4skill.is-disabled, #app.table-live .skillbtn.r4skill:disabled { opacity:.62; cursor:not-allowed; }
+/* phase51 技能按钮：淡彩纸签小牌（无任何常驻小点/伪元素装饰）。三态：可用纸面墨字、悬停/按下深墨青实底反白、选牌中朱砂实底反白；
+   不可用为更淡墨灰纸 + 虚线边 + 深墨灰字（仍可读名称）；invoke 待确认以朱砂细线区分。 */
+#app.table-live .skillbtn.r4skill { position:relative; display:inline-flex; align-items:center; justify-content:center; width:100%; height:46px; min-height:46px; padding:0 4px 1px; border:1px solid #2b5c70; border-radius:5px 7px 5px 8px / 6px 5px 7px 6px; background:linear-gradient(176deg,#fffcf4 0%,#fbf6e8 46%,#f1e8d2 100%); color:#14384b; font-family:var(--font-serif); font-size:18px; font-weight:800; letter-spacing:.16em; text-indent:.16em; line-height:1; text-align:center; white-space:nowrap; box-shadow:inset 0 1px 0 rgba(255,254,248,.96),inset 0 0 0 1px rgba(47,108,114,.10),inset 0 -10px 12px -12px rgba(47,108,114,.30),0 3px 5px -3px rgba(16,43,55,.42),0 1px 1px rgba(16,43,55,.16); transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .08s ease; }
+#app.table-live .skillbtn.r4skill.active:not(.is-disabled) { border-color:#255a70; color:#12384c; }
+#app.table-live .skillbtn.r4skill.viewAs:not(.is-disabled):not(.pressed) { border-color:#2f6c72; color:#174b55; background:linear-gradient(176deg,#fbfdf8 0%,#f1f6ee 48%,#e4ece1 100%); box-shadow:inset 0 1px 0 rgba(255,254,248,.96),inset 0 0 0 1px rgba(47,108,114,.12),inset 0 -10px 12px -12px rgba(47,108,114,.34),0 3px 5px -3px rgba(16,43,55,.42),0 1px 1px rgba(16,43,55,.16); }
+#app.table-live .skillbtn.r4skill.invoke:not(.is-disabled) { border-color:#a8482f; color:#8d3122; }
+#app.table-live .skillbtn.r4skill:hover:not(.is-disabled):not(.pressed), #app.table-live .skillbtn.r4skill:active:not(.is-disabled):not(.pressed) { background:#1b4357; background-image:linear-gradient(170deg,#225268 0%,#183f53 56%,#12303f 100%); color:#fff6e2; border-color:#0f2b3a; box-shadow:inset 0 1px 0 rgba(255,236,200,.20),inset 0 0 0 1px rgba(255,236,200,.08),0 5px 9px -5px rgba(11,33,47,.66); }
+#app.table-live .skillbtn.r4skill.invoke:hover:not(.is-disabled):not(.pressed), #app.table-live .skillbtn.r4skill.invoke:active:not(.is-disabled):not(.pressed) { background:#a53f28; background-image:linear-gradient(170deg,#b2472d 0%,#99351f 58%,#852b19 100%); color:#fff6e3; border-color:#762819; box-shadow:inset 0 1px 0 rgba(255,236,205,.24),inset 0 0 0 1px rgba(255,226,190,.10),0 5px 9px -5px rgba(96,32,20,.62); }
+#app.table-live .skillbtn.r4skill:hover:not(.is-disabled):not(.pressed) { transform:translateY(-1px); }
+#app.table-live .skillbtn.r4skill:active:not(.is-disabled):not(.pressed) { transform:translateY(1px); }
+#app.table-live .skillbtn.r4skill.pressed, #app.table-live .skillbtn.r4skill.pressed:hover:not(.is-disabled), #app.table-live .skillbtn.r4skill.pressed:active:not(.is-disabled) { background:#a63e27; background-image:linear-gradient(168deg,#b94a2e 0%,#a23b24 54%,#8a2e1c 100%); color:#fff6e3; border-color:#742617; box-shadow:inset 0 0 0 1px rgba(255,226,190,.28),inset 0 1px 0 rgba(255,236,205,.30),0 5px 10px -5px rgba(96,32,20,.62); }
+#app.table-live .skillbtn.r4skill.is-disabled, #app.table-live .skillbtn.r4skill:disabled { opacity:1; cursor:not-allowed; color:#4f6268; border:1px dashed rgba(74,98,106,.55); background:linear-gradient(180deg,rgba(241,238,228,.78),rgba(231,228,217,.64)); box-shadow:inset 0 1px 0 rgba(255,253,245,.42); }
 #app.table-live .skillbtn.r4skill:focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 
 /* hand: authentic big-card faces on paper slips, suit mark below art (phase41 data retained) */
@@ -1414,7 +1420,6 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
   /* 自栏顶部横条：技能钮在左，确认/取消在右；手牌区右展到舞台右缘，不再为竖排按钮预留 100px。 */
   #app.table-live .skilldock { left:170px; top:6px; bottom:auto; width:auto; height:34px; flex-direction:row; align-items:center; gap:6px; padding:0; }
   #app.table-live .skillbtn.r4skill { width:auto; min-height:0; height:34px; padding:0 13px 1px; font-size:15px; font-weight:800; border-radius:9px 10px 8px 10px; white-space:nowrap; letter-spacing:.04em; }
-  #app.table-live .skillbtn.r4skill::before { right:4px; top:4px; width:4px; height:4px; }
   #app.table-live .platter { right:8px; top:6px; bottom:auto; width:auto; height:34px; flex-direction:row; align-items:center; gap:6px; }
   #app.table-live .pb { width:88px; height:34px; font-size:14.5px; padding:0 6px 1px; }
   #app.table-live .handcol { left:170px; right:6px; top:42px; bottom:5px; }
@@ -1684,7 +1689,7 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
 #app.table-live .table[data-p50-tier] .center .playzone,
 #app.table-live .table[data-p50-tier] .center.has-played .playzone {
   position: absolute; top: var(--p50-band-top); bottom: calc(var(--m3-bb) + var(--m3-bh) + 4px); height: auto;
-  left: calc(var(--p50-pile-inset) + var(--p50-pile-w) + 12px); right: calc(var(--p50-pile-inset) + var(--p50-pile-w) + 12px);
+  left: calc(var(--p50-pile-x, var(--p50-pile-inset)) + var(--p50-pile-w) + 12px); right: calc(var(--p50-pile-x, var(--p50-pile-inset)) + var(--p50-pile-w) + 12px);
   display: flex; align-items: center; justify-content: center; gap: var(--p50-play-gap);
   max-width: none; margin: 0; padding: 0; transform: none;
 }
@@ -1732,7 +1737,7 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
 #app.table-live .table[data-p50-tier] .center .piles {
   position: absolute; left: 0; right: 0; top: var(--p50-piles-top, var(--p50-band-top)); bottom: var(--p50-piles-bottom-offset);
   display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 0;
-  padding: 0 var(--p50-pile-inset); margin: 0; color: #294656; pointer-events: none; transform: none;
+  padding: 0 var(--p50-pile-x, var(--p50-pile-inset)); margin: 0; color: #294656; pointer-events: none; transform: none;
 }
 #app.table-live .table[data-p50-tier] .center .piles .pile {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 0; flex: 0 0 auto;
@@ -1818,7 +1823,7 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
 #app.table-live .table[data-p50-tier="fluid"] .banner,
 #app.table-live .table[data-p50-tier="fluid"] .banner.direct {
   top: auto; bottom: var(--m3-bb); left: 0; right: 0; margin: 0 auto; width: max-content; transform: none;
-  min-width: 0; max-width: min(760px, calc(100% - var(--p50-pile-inset) - var(--p50-pile-w) - var(--p50-pile-inset) - var(--p50-pile-w) - 12px));
+  min-width: 0; max-width: min(760px, calc(100% - var(--p50-pile-x, var(--p50-pile-inset)) - var(--p50-pile-w) - var(--p50-pile-x, var(--p50-pile-inset)) - var(--p50-pile-w) - 12px));
   padding: 1px 10px; font-size: 14px; line-height: 1.5; letter-spacing: .045em; white-space: normal;
 }
 #app.table-live .table[data-p50-tier="fluid"] .banner .timer { margin-left: 9px; font-size: 12.5px; }
@@ -1830,7 +1835,8 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
   flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 5px; padding: 0;
 }
 #app.table-live .table[data-p50-tier="fluid"] .skillbtn.r4skill {
-  width: 100%; height: auto; min-height: 54px; padding: 7px 3px 17px; border-radius: 11px 13px 10px 12px; font-size: 18px; white-space: normal;
+  width: 100%; height: 46px; min-height: 46px; padding: 0 4px 1px; border-radius: 5px 7px 5px 8px / 6px 5px 7px 6px;
+  font-size: 18px; font-weight: 800; letter-spacing: .16em; text-indent: .16em; white-space: nowrap;
 }
 #app.table-live .table[data-p50-tier="fluid"] .platter {
   right: 10px; top: auto; bottom: 10px; width: 112px; height: auto; flex-direction: column; align-items: center; gap: 5px;
@@ -1866,7 +1872,8 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
   flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 0;
 }
 #app.table-live .table[data-p50-tier="dense"] .skillbtn.r4skill {
-  width: 100%; height: 43px; min-height: 0; padding: 4px 2px 13px; border-radius: 10px 12px 9px 11px; font-size: 14px; white-space: normal;
+  width: 100%; height: 40px; min-height: 0; padding: 0 3px 1px; border-radius: 4px 6px 4px 7px / 5px 4px 6px 5px;
+  font-size: 16px; font-weight: 800; letter-spacing: .12em; text-indent: .12em; white-space: nowrap;
 }
 #app.table-live .table[data-p50-tier="dense"] .platter { right: 8px; top: auto; bottom: 8px; width: 88px; height: auto; flex-direction: column; align-items: center; gap: 4px; }
 #app.table-live .table[data-p50-tier="dense"] .pb { width: 86px; height: 34px; padding: 0 6px 1px; font-size: 14px; }
@@ -1880,7 +1887,7 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
 #app.table-live .table[data-p50-tier="dense"] .banner,
 #app.table-live .table[data-p50-tier="dense"] .banner.direct {
   top: auto; bottom: var(--m3-bb); left: 0; right: 0; margin: 0 auto; width: max-content; transform: none;
-  min-width: 0; max-width: calc(100% - var(--p50-pile-inset) - var(--p50-pile-w) - var(--p50-pile-inset) - var(--p50-pile-w) - 12px);
+  min-width: 0; max-width: calc(100% - var(--p50-pile-x, var(--p50-pile-inset)) - var(--p50-pile-w) - var(--p50-pile-x, var(--p50-pile-inset)) - var(--p50-pile-w) - 12px);
   padding: 1px 9px; font-size: 12px; line-height: 1.5; letter-spacing: .035em; white-space: normal;
 }
 #app.table-live .table[data-p50-tier="dense"] .banner .timer { margin-left: 8px; font-size: 11.5px; }
@@ -1935,7 +1942,8 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
   flex-direction: row; align-items: center; justify-content: flex-start; gap: 5px; padding: 0;
 }
 #app.table-live .table[data-p50-tier="narrow"] .skillbtn.r4skill {
-  width: auto; height: 32px; min-height: 0; padding: 0 11px 1px; border-radius: 9px 10px 8px 10px; font-size: 14px; white-space: nowrap;
+  width: auto; height: 32px; min-height: 0; padding: 0 12px 1px; border-radius: 5px 7px 5px 8px / 6px 5px 7px 6px;
+  font-size: 15px; font-weight: 800; letter-spacing: .12em; text-indent: .12em; white-space: nowrap;
 }
 #app.table-live .table[data-p50-tier="narrow"] .platter { right: 6px; top: 3px; bottom: auto; width: auto; height: 32px; flex-direction: row; align-items: center; gap: 5px; }
 #app.table-live .table[data-p50-tier="narrow"] .pb { width: 80px; height: 32px; padding: 0 4px 1px; font-size: 13.5px; }
@@ -1972,4 +1980,42 @@ aside.log .logrow { font-size:var(--fs-log); line-height:1.5; color:#2e4857; pad
 #app.table-live .table[data-p50-tier="narrow"] .center .playzone.multi .pc .dir { max-width: 78px; text-align: left; }
 @media (max-width: 1400px) {
   #app.table-live .table::before, #app.table-live .table::after { display: none; }
+}
+
+/* phase51：dense 技能列在自栏左侧、narrow 技能条在自栏顶部横排；两者与手牌列透明盒重叠时必须在手牌列之上才可命中/悬停。
+   （phase50 narrow handcol z9 盖住 skilldock z8 的透明区，导致鼠标无法悬停/点击按钮；键盘 Tab 仍可达，故此前未被发现。） */
+#app.table-live .table[data-p50-tier] .skilldock { z-index: 13; }
+/* ==========================================================================
+   phase51 · owner 试玩反馈四项（Web 呈现/交互）
+   - 牌堆/弃牌位置由 table-layout pileX 写入 --p50-pile-x（上方 phase50 规则已改用该变量）。
+   - 技能按钮：淡彩纸签小牌三态（见前文 #app.table-live .skillbtn.r4skill 段），彻底移除固定朱砂红点伪元素。
+   - 悬停纸签：仅技能按钮使用 data-variant="skill" 的紧凑版；选将 general-lineup / 装备 / 判定 / 整卡沿用原版式。
+   ========================================================================== */
+.ui-tooltip[data-variant="skill"] {
+  width: min(256px, calc(100% - 16px)); max-width: calc(100% - 16px); max-height: calc(100% - 16px); overflow-y: auto; overflow-wrap: anywhere;
+  padding: 8px 12px 9px; pointer-events: none; text-align: left; white-space: normal; color: #223f50;
+  border: 1px solid rgba(30, 56, 70, .58); border-radius: 8px 10px 8px 10px;
+  background:
+    radial-gradient(ellipse 52% 60% at 94% 0%, rgba(133, 172, 167, .12) 0%, rgba(133, 172, 167, 0) 100%),
+    linear-gradient(160deg, rgba(254, 251, 242, .992) 0%, rgba(249, 243, 228, .99) 62%, rgba(245, 237, 220, .988) 100%);
+  box-shadow: 0 12px 20px -14px rgba(16, 43, 55, .52), 0 4px 8px -6px rgba(16, 43, 55, .24), inset 0 1px 0 rgba(255, 253, 244, .96);
+  font-family: var(--font-sans); font-size: 13px; line-height: 1.62;
+}
+.ui-tooltip[data-variant="skill"][data-tier="dense"] { width: min(190px, calc(100% - 16px)); padding: 8px 10px 9px; }
+.ui-tooltip[data-variant="skill"][data-tier="narrow"] { width: min(288px, calc(100% - 16px)); }
+.ui-tooltip[data-variant="skill"] .tt-head { display: flex; align-items: center; gap: 6px; min-height: 20px; margin: 0; }
+.ui-tooltip[data-variant="skill"] .tt-kind { flex: none; margin: 0; padding: 0 6px 0 0; border-right: 1px solid rgba(31, 58, 74, .22); font-family: var(--font-sans); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; line-height: 1.25; color: #55707c; }
+.ui-tooltip[data-variant="skill"] .tt-title { flex: none; margin: 0; font-family: var(--font-serif); font-size: 17px; font-weight: 900; line-height: 1.25; letter-spacing: .08em; color: var(--ink-deep); }
+.ui-tooltip[data-variant="skill"] .tt-sub { flex: none; margin-left: auto; padding: 2px 6px; border: 1px solid transparent; border-radius: 4px 5px 4px 6px; font-family: var(--font-sans); font-size: 10.5px; font-weight: 700; line-height: 1.35; letter-spacing: .04em; white-space: nowrap; }
+.ui-tooltip[data-variant="skill"][data-tone="ready"] .tt-sub { color: #1c5a63; background: rgba(47, 108, 114, .10); border-color: rgba(47, 108, 114, .40); }
+.ui-tooltip[data-variant="skill"][data-tone="active"] .tt-sub { color: #8d3122; background: rgba(185, 71, 45, .10); border-color: rgba(168, 72, 47, .48); }
+.ui-tooltip[data-variant="skill"][data-tone="blocked"] .tt-sub { color: #4f6268; background: rgba(96, 112, 116, .09); border-color: rgba(84, 102, 108, .36); }
+.ui-tooltip[data-variant="skill"] .tt-body { margin: 6px 0 0; font-family: var(--font-sans); font-size: 13px; line-height: 1.62; letter-spacing: .01em; color: #223f50; white-space: pre-wrap; text-align: left; }
+.ui-tooltip[data-variant="skill"] .tt-note { margin-top: 6px; padding-top: 5px; border-top: 1px dashed rgba(31, 58, 74, .20); font-family: var(--font-sans); font-size: 12px; font-weight: 500; line-height: 1.45; letter-spacing: .01em; }
+.ui-tooltip[data-variant="skill"][data-tone="ready"] .tt-note { color: #1c5a63; }
+.ui-tooltip[data-variant="skill"][data-tone="active"] .tt-note { color: #8d3122; }
+.ui-tooltip[data-variant="skill"][data-tone="blocked"] .tt-note { color: #4f5f66; }
+@media (prefers-reduced-motion: reduce) {
+  #app.table-live .skillbtn.r4skill { transition: none !important; }
+  #app.table-live .skillbtn.r4skill:hover:not(.is-disabled):not(.pressed) { transform: none; }
 }
